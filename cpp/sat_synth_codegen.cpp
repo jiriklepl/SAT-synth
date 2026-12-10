@@ -21,7 +21,7 @@ struct DatasetInfo {
     std::optional<int> minimum_states = std::nullopt;
 };
 
-const std::unordered_map<std::string, DatasetInfo> supported_datasets{
+const std::unordered_map<std::string, DatasetInfo> kSupportedDatasets{
     {"gol", {.default_states = 2}},
     {"life", {.default_states = 2}},
     {"life-compressed", {.default_states = 2}},
@@ -56,23 +56,22 @@ int main(int argc, char **argv) {
             ("lut3-expressions", "Write lookup tables as logic expressions of their operands a, b, c instead of bytes")
             ("h,help", "Print usage");
         const auto args = options.parse(argc, argv);
-        if (args.count("help") != 0) {
+        if (args.contains("help")) {
             std::cout << options.help();
             return 0;
         }
         for (const char *required : {"dataset", "program", "name", "output"}) {
-            if (args.count(required) == 0) throw std::runtime_error(std::string("Missing --") + required);
+            if (!args.contains(required)) throw std::runtime_error(std::string("Missing --") + required);
         }
 
         const std::string dataset = args["dataset"].as<std::string>();
-        const auto entry = supported_datasets.find(dataset);
-        if (entry == supported_datasets.end()) {
+        const auto entry = kSupportedDatasets.find(dataset);
+        if (entry == kSupportedDatasets.end()) {
             throw std::runtime_error(std::format("Unsupported cellular automaton dataset: {}", dataset));
         }
         const DatasetInfo &info = entry->second;
-        const int states = args.count("states") != 0 ? args["states"].as<int>() : info.default_states;
-        if (states < info.minimum_states.value_or(info.default_states) ||
-            (!info.minimum_states.has_value() && states != info.default_states)) {
+        const int states = args.contains("states") ? args["states"].as<int>() : info.default_states;
+        if (info.minimum_states.has_value() ? states < *info.minimum_states : states != info.default_states) {
             throw std::runtime_error(std::format("Invalid state count for dataset: {}", dataset));
         }
 
@@ -96,7 +95,7 @@ int main(int argc, char **argv) {
         std::ofstream output(args["output"].as<std::string>());
         if (!output) throw std::runtime_error("Could not open generated header for writing");
         emit_program_cpp(output, program, specification.num_inputs, args["name"].as<std::string>(),
-                         args.count("lut3-expressions") != 0 ? LutTableStyle::Expression : LutTableStyle::Byte);
+                         args.contains("lut3-expressions") ? LutTableStyle::Expression : LutTableStyle::Byte);
         if (!output) throw std::runtime_error("Failed to write generated header");
         return 0;
     } catch (const std::exception &error) {

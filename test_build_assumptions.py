@@ -11,16 +11,20 @@ from build_assumptions import (
     default_dataset_config,
 )
 
-
 # The builder silently falls back to an exact DNF, which is several times larger, when its circuit for a dataset
 # does not match the examples. These limits make that fallback fail the test.
 _CIRCUIT_SIZE_LIMITS = {"fluid": 10, "critters": 19, "traffic": 18}
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _load_spec_dataset(name: str):
-    examples, num_inputs, num_outputs, _, _, _ = build_dataset_from_config(default_dataset_config(name))
-    return examples, num_inputs, num_outputs
+    dataset = build_dataset_from_config(default_dataset_config(name))
+    return dataset.examples, dataset.num_inputs, dataset.num_outputs
+
+
+def _outputs_by_input(name: str) -> dict[tuple[bool, ...], list[bool | None]]:
+    examples, _, _ = _load_spec_dataset(name)
+    return {tuple(ex["inputs"]): ex["outputs"] for ex in examples}
 
 
 def _bits(value: int, width: int) -> list[bool]:
@@ -167,22 +171,20 @@ class BuildAssumptionsTests(unittest.TestCase):
             self.assertGreater(num_outputs, 0)
 
     def test_life_raw_birth_rule(self) -> None:
-        examples, _, _ = _load_spec_dataset("life")
-        by_input = {tuple(ex["inputs"]): ex["outputs"] for ex in examples}
+        by_input = _outputs_by_input("life")
 
         states = [0, 1, 1, 1, 0, 0, 0, 0, 0]
         self.assertEqual(by_input[tuple(_state_bits(states, 1))], [True])
 
     def test_life_compressed_birth_rule(self) -> None:
         examples, num_inputs, num_outputs = _load_spec_dataset("life-compressed")
-        by_input = {tuple(ex["inputs"]): ex["outputs"] for ex in examples}
+        by_input = _outputs_by_input("life-compressed")
 
         self.assertEqual((len(examples), num_inputs, num_outputs), (96, 7, 1))
         self.assertEqual(by_input[tuple(_bits(1, 2) + _bits(1, 2) + _bits(1, 2) + [False])], [True])
 
     def test_fire_spread_and_ash_rules(self) -> None:
-        examples, _, _ = _load_spec_dataset("fire")
-        by_input = {tuple(ex["inputs"]): ex["outputs"] for ex in examples}
+        by_input = _outputs_by_input("fire")
 
         tree_with_fire_neighbor = [1, 2, 0, 0, 0]
         ash_without_fire_neighbor = [3, 0, 0, 0, 0]
@@ -192,15 +194,14 @@ class BuildAssumptionsTests(unittest.TestCase):
 
     def test_fire_compressed_spread_and_ash_rules(self) -> None:
         examples, num_inputs, num_outputs = _load_spec_dataset("fire-compressed")
-        by_input = {tuple(ex["inputs"]): ex["outputs"] for ex in examples}
+        by_input = _outputs_by_input("fire-compressed")
 
         self.assertEqual((len(examples), num_inputs, num_outputs), (48, 6, 2))
         self.assertEqual(by_input[tuple(_bits(1, 1) + _bits(0, 2) + _bits(0, 1) + _bits(1, 2))], _bits(2, 2))
         self.assertEqual(by_input[tuple(_bits(0, 1) + _bits(0, 2) + _bits(0, 1) + _bits(3, 2))], _bits(0, 2))
 
     def test_wire_compressed_head_count_rule(self) -> None:
-        examples, _, _ = _load_spec_dataset("wire-compressed")
-        by_input = {tuple(ex["inputs"]): ex["outputs"] for ex in examples}
+        by_input = _outputs_by_input("wire-compressed")
 
         self.assertEqual(by_input[tuple(_bits(1, 2) + _bits(0, 2) + _bits(1, 2) + _bits(1, 2))], _bits(2, 2))
         self.assertEqual(by_input[tuple(_bits(1, 2) + _bits(1, 2) + _bits(1, 2) + _bits(1, 2))], _bits(1, 2))
@@ -209,8 +210,8 @@ class BuildAssumptionsTests(unittest.TestCase):
         excitable_examples, excitable_inputs, excitable_outputs = _load_spec_dataset("excitable-compressed")
         cyclic_examples, cyclic_inputs, cyclic_outputs = _load_spec_dataset("cyclic-compressed")
 
-        excitable_by_input = {tuple(ex["inputs"]): ex["outputs"] for ex in excitable_examples}
-        cyclic_by_input = {tuple(ex["inputs"]): ex["outputs"] for ex in cyclic_examples}
+        excitable_by_input = _outputs_by_input("excitable-compressed")
+        cyclic_by_input = _outputs_by_input("cyclic-compressed")
 
         self.assertEqual((len(excitable_examples), excitable_inputs, excitable_outputs), (384, 9, 3))
         self.assertEqual(excitable_by_input[tuple(_bits(1, 2) + _bits(0, 2) + _bits(0, 2) + _bits(0, 3))], _bits(1, 3))
@@ -219,22 +220,20 @@ class BuildAssumptionsTests(unittest.TestCase):
         self.assertEqual(cyclic_by_input[tuple(_bits(1, 2) + _bits(0, 2) + _bits(0, 2) + _bits(31, 5))], _bits(0, 5))
 
     def test_critters_block_rules(self) -> None:
-        examples, _, _ = _load_spec_dataset("critters")
-        by_input = {tuple(ex["inputs"]): ex["outputs"] for ex in examples}
+        by_input = _outputs_by_input("critters")
 
         self.assertEqual(by_input[(True, True, False, False)], [True, True, False, False])
         self.assertEqual(by_input[(True, True, True, False)], [True, False, False, False])
 
     def test_traffic_right_moving_substep(self) -> None:
-        examples, _, _ = _load_spec_dataset("traffic")
-        by_input = {tuple(ex["inputs"]): ex["outputs"] for ex in examples}
+        by_input = _outputs_by_input("traffic")
 
         right_phase = False
         right_car = 1
         empty = 0
 
-        incoming_right_car = [right_phase] + _state_bits([right_car, empty, empty], 2)
-        leaving_right_car = [right_phase] + _state_bits([empty, right_car, empty], 2)
+        incoming_right_car = [right_phase, *_state_bits([right_car, empty, empty], 2)]
+        leaving_right_car = [right_phase, *_state_bits([empty, right_car, empty], 2)]
 
         self.assertEqual(by_input[tuple(incoming_right_car)], _bits(right_car, 2))
         self.assertEqual(by_input[tuple(leaving_right_car)], _bits(empty, 2))

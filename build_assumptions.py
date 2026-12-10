@@ -3,20 +3,33 @@
 from __future__ import annotations
 
 import argparse
+import functools
+import json
+import operator
+import os
+import random
+from collections.abc import Callable, Iterable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
-import json
-import os
 from pathlib import Path
-import random
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, NamedTuple
 
-IOList = List[Optional[bool]]
-Example = Dict[str, IOList]
+IOList = list[bool | None]
+Example = dict[str, IOList]
 
 DEFAULT_PROGRAM_LENGTH = 16
 DEFAULT_MAX_MATERIALIZED_EXAMPLES = 65536
 DEFAULT_BASIS_SIZE = 64
+
+
+class Dataset(NamedTuple):
+    examples: list[Example]
+    num_inputs: int
+    num_outputs: int
+    instructions: int
+    # False if `examples` is only a sampled basis of a domain too large to enumerate.
+    fully_materialized: bool
+    domain_size: int
 
 
 def _datasets_directory() -> Path:
@@ -38,12 +51,12 @@ def _datasets_directory() -> Path:
     raise RuntimeError("Could not locate datasets directory")
 
 
-def available_dataset_names() -> List[str]:
+def available_dataset_names() -> list[str]:
     directory = _datasets_directory()
     return sorted(entry.stem for entry in directory.iterdir() if entry.is_file() and entry.suffix == ".json")
 
 
-def load_dataset_spec(name: str) -> Dict[str, Any]:
+def load_dataset_spec(name: str) -> dict[str, Any]:
     if not name or "/" in name or "\\" in name or ".." in name:
         raise KeyError(f"unknown dataset: {name}")
     path = _datasets_directory() / f"{name}.json"
@@ -53,7 +66,7 @@ def load_dataset_spec(name: str) -> Dict[str, Any]:
         return json.load(file)
 
 
-def default_dataset_config(name: str) -> Dict[str, Any]:
+def default_dataset_config(name: str) -> dict[str, Any]:
     spec = load_dataset_spec(name)
     cfg = deepcopy(spec.get("defaults", {}))
     cfg["type"] = name
@@ -62,14 +75,7 @@ def default_dataset_config(name: str) -> Dict[str, Any]:
 
 
 def _required_bits(state_count: int) -> int:
-    max_value = max(0, state_count - 1)
-    width = 0
-    while True:
-        width += 1
-        max_value >>= 1
-        if max_value == 0:
-            break
-    return width
+    return max(1, max(0, state_count - 1).bit_length())
 
 
 def _c_div(lhs: int, rhs: int) -> int:
@@ -87,8 +93,8 @@ def _c_mod(lhs: int, rhs: int) -> int:
 
 @dataclass
 class _EvalEnv:
-    scalars: Dict[str, int] = field(default_factory=dict)
-    tuples: Dict[str, List[int]] = field(default_factory=dict)
+    scalars: dict[str, int] = field(default_factory=dict)
+    tuples: dict[str, list[int]] = field(default_factory=dict)
 
     def copy(self) -> _EvalEnv:
         return _EvalEnv(
@@ -142,20 +148,40 @@ class _TupleIndexExpr(_ExprNode):
         return tup[idx]
 
 
+_UNARY_OPERATORS: dict[str, Callable[[int], int]] = {
+    "!": lambda val: int(val == 0),
+    "-": operator.neg,
+    "~": operator.invert,
+}
+
+# `&&` and `||` are not in the table: they evaluate their right operand only when it decides the result.
+_BINARY_OPERATORS: dict[str, Callable[[int, int], int]] = {
+    "+": operator.add,
+    "-": operator.sub,
+    "*": operator.mul,
+    "/": _c_div,
+    "%": _c_mod,
+    "<<": operator.lshift,
+    ">>": operator.rshift,
+    "<": lambda lhs, rhs: int(lhs < rhs),
+    "<=": lambda lhs, rhs: int(lhs <= rhs),
+    ">": lambda lhs, rhs: int(lhs > rhs),
+    ">=": lambda lhs, rhs: int(lhs >= rhs),
+    "==": lambda lhs, rhs: int(lhs == rhs),
+    "!=": lambda lhs, rhs: int(lhs != rhs),
+    "&": operator.and_,
+    "^": operator.xor,
+    "|": operator.or_,
+}
+
+
 @dataclass(frozen=True)
 class _UnaryExpr(_ExprNode):
     op: str
     operand: _ExprNode
 
     def eval_scalar(self, env: _EvalEnv) -> int:
-        val = self.operand.eval_scalar(env)
-        if self.op == "!":
-            return 1 if val == 0 else 0
-        if self.op == "-":
-            return -val
-        if self.op == "~":
-            return ~val
-        raise ValueError(f"Unsupported unary operator: {self.op}")
+        return _UNARY_OPERATORS[self.op](self.operand.eval_scalar(env))
 
 
 @dataclass(frozen=True)
@@ -166,44 +192,10 @@ class _BinaryExpr(_ExprNode):
 
     def eval_scalar(self, env: _EvalEnv) -> int:
         if self.op == "&&":
-            return 1 if (self.left.eval_scalar(env) != 0 and self.right.eval_scalar(env) != 0) else 0
+            return int(self.left.eval_scalar(env) != 0 and self.right.eval_scalar(env) != 0)
         if self.op == "||":
-            return 1 if (self.left.eval_scalar(env) != 0 or self.right.eval_scalar(env) != 0) else 0
-        lhs = self.left.eval_scalar(env)
-        rhs = self.right.eval_scalar(env)
-        if self.op == "+":
-            return lhs + rhs
-        if self.op == "-":
-            return lhs - rhs
-        if self.op == "*":
-            return lhs * rhs
-        if self.op == "/":
-            return _c_div(lhs, rhs)
-        if self.op == "%":
-            return _c_mod(lhs, rhs)
-        if self.op == "<<":
-            return lhs << rhs
-        if self.op == ">>":
-            return lhs >> rhs
-        if self.op == "<":
-            return 1 if lhs < rhs else 0
-        if self.op == "<=":
-            return 1 if lhs <= rhs else 0
-        if self.op == ">":
-            return 1 if lhs > rhs else 0
-        if self.op == ">=":
-            return 1 if lhs >= rhs else 0
-        if self.op == "==":
-            return 1 if lhs == rhs else 0
-        if self.op == "!=":
-            return 1 if lhs != rhs else 0
-        if self.op == "&":
-            return lhs & rhs
-        if self.op == "^":
-            return lhs ^ rhs
-        if self.op == "|":
-            return lhs | rhs
-        raise ValueError(f"Unsupported binary operator: {self.op}")
+            return int(self.left.eval_scalar(env) != 0 or self.right.eval_scalar(env) != 0)
+        return _BINARY_OPERATORS[self.op](self.left.eval_scalar(env), self.right.eval_scalar(env))
 
 
 @dataclass(frozen=True)
@@ -243,7 +235,7 @@ class _PopcountExpr(_ExprNode):
 class _CountExpr(_ExprNode):
     tuple_name: str
     target: _ExprNode
-    start_index: Optional[_ExprNode] = None
+    start_index: _ExprNode | None = None
 
     def eval_scalar(self, env: _EvalEnv) -> int:
         tup = env.tuples[self.tuple_name]
@@ -257,7 +249,7 @@ class _BitExpr(_ExprNode):
     arg: _ExprNode
 
     def eval_scalar(self, env: _EvalEnv) -> int:
-        return 1 if self.arg.eval_scalar(env) != 0 else 0
+        return int(self.arg.eval_scalar(env) != 0)
 
     def emit_bits(self, env: _EvalEnv, out: IOList) -> None:
         out.append(self.arg.eval_scalar(env) != 0)
@@ -290,6 +282,29 @@ class _StateBitsExpr(_ExprNode):
             _push_bits(out, state, w)
 
 
+# The binary operators with the precedence of C, from the loosest level to the tightest, as `kBinaryTokens` in
+# cpp/datasets.cpp. Each operator comes with a longer token that must not match it (`|` is not the start of `||`).
+_BINARY_LEVELS: list[list[tuple[str, str]]] = [
+    [("||", "")],
+    [("&&", "")],
+    [("|", "||")],
+    [("^", "")],
+    [("&", "&&")],
+    [("==", ""), ("!=", "")],
+    [("<=", ""), (">=", ""), ("<", "<<"), (">", ">>")],
+    [("<<", ""), (">>", "")],
+    [("+", ""), ("-", "")],
+    [("*", ""), ("/", ""), ("%", "")],
+]
+
+# The built-in functions of one scalar argument.
+_SCALAR_FUNCTIONS: dict[str, Callable[[_ExprNode], _ExprNode]] = {
+    "required_bits": _RequiredBitsExpr,
+    "popcount": _PopcountExpr,
+    "bit": _BitExpr,
+}
+
+
 class _ExprParser:
     def __init__(
         self,
@@ -313,19 +328,12 @@ class _ExprParser:
         while self._pos < len(self._source) and self._source[self._pos].isspace():
             self._pos += 1
 
-    def _match(self, token: str) -> bool:
+    def _match(self, token: str, longer: str = "") -> bool:
         self._skip_ws()
+        if longer and self._source.startswith(longer, self._pos):
+            return False
         if self._source.startswith(token, self._pos):
             self._pos += len(token)
-            return True
-        return False
-
-    def _match_op(self, op: str, disallow_prefix: str = "") -> bool:
-        self._skip_ws()
-        if disallow_prefix and self._source.startswith(disallow_prefix, self._pos):
-            return False
-        if self._source.startswith(op, self._pos):
-            self._pos += len(op)
             return True
         return False
 
@@ -345,7 +353,7 @@ class _ExprParser:
         return self._source[start : self._pos]
 
     def _parse_ternary(self) -> _ExprNode:
-        expr = self._parse_logical_or()
+        expr = self._parse_binary(0)
         if self._match("?"):
             then_expr = self._parse_ternary()
             self._expect(":")
@@ -353,99 +361,20 @@ class _ExprParser:
             return _TernaryExpr(expr, then_expr, else_expr)
         return expr
 
-    def _parse_logical_or(self) -> _ExprNode:
-        lhs = self._parse_logical_and()
-        while self._match("||"):
-            lhs = _BinaryExpr("||", lhs, self._parse_logical_and())
-        return lhs
+    def _match_binary(self, level: int) -> str | None:
+        return next((op for op, longer in _BINARY_LEVELS[level] if self._match(op, longer)), None)
 
-    def _parse_logical_and(self) -> _ExprNode:
-        lhs = self._parse_bit_or()
-        while self._match("&&"):
-            lhs = _BinaryExpr("&&", lhs, self._parse_bit_or())
-        return lhs
-
-    def _parse_bit_or(self) -> _ExprNode:
-        lhs = self._parse_bit_xor()
-        while self._match_op("|", "||"):
-            lhs = _BinaryExpr("|", lhs, self._parse_bit_xor())
-        return lhs
-
-    def _parse_bit_xor(self) -> _ExprNode:
-        lhs = self._parse_bit_and()
-        while self._match("^"):
-            lhs = _BinaryExpr("^", lhs, self._parse_bit_and())
-        return lhs
-
-    def _parse_bit_and(self) -> _ExprNode:
-        lhs = self._parse_equality()
-        while self._match_op("&", "&&"):
-            lhs = _BinaryExpr("&", lhs, self._parse_equality())
-        return lhs
-
-    def _parse_equality(self) -> _ExprNode:
-        lhs = self._parse_relational()
-        while True:
-            if self._match("=="):
-                lhs = _BinaryExpr("==", lhs, self._parse_relational())
-            elif self._match("!="):
-                lhs = _BinaryExpr("!=", lhs, self._parse_relational())
-            else:
-                break
-        return lhs
-
-    def _parse_relational(self) -> _ExprNode:
-        lhs = self._parse_shift()
-        while True:
-            if self._match("<="):
-                lhs = _BinaryExpr("<=", lhs, self._parse_shift())
-            elif self._match(">="):
-                lhs = _BinaryExpr(">=", lhs, self._parse_shift())
-            elif self._match_op("<", "<<"):
-                lhs = _BinaryExpr("<", lhs, self._parse_shift())
-            elif self._match_op(">", ">>"):
-                lhs = _BinaryExpr(">", lhs, self._parse_shift())
-            else:
-                break
-        return lhs
-
-    def _parse_shift(self) -> _ExprNode:
-        lhs = self._parse_additive()
-        while True:
-            if self._match("<<"):
-                lhs = _BinaryExpr("<<", lhs, self._parse_additive())
-            elif self._match(">>"):
-                lhs = _BinaryExpr(">>", lhs, self._parse_additive())
-            else:
-                break
-        return lhs
-
-    def _parse_additive(self) -> _ExprNode:
-        lhs = self._parse_multiplicative()
-        while True:
-            if self._match("+"):
-                lhs = _BinaryExpr("+", lhs, self._parse_multiplicative())
-            elif self._match("-"):
-                lhs = _BinaryExpr("-", lhs, self._parse_multiplicative())
-            else:
-                break
-        return lhs
-
-    def _parse_multiplicative(self) -> _ExprNode:
-        lhs = self._parse_unary()
-        while True:
-            if self._match("*"):
-                lhs = _BinaryExpr("*", lhs, self._parse_unary())
-            elif self._match("/"):
-                lhs = _BinaryExpr("/", lhs, self._parse_unary())
-            elif self._match("%"):
-                lhs = _BinaryExpr("%", lhs, self._parse_unary())
-            else:
-                break
+    # A left-associative chain of the binary operators of `level` over operands of the tighter levels.
+    def _parse_binary(self, level: int) -> _ExprNode:
+        if level == len(_BINARY_LEVELS):
+            return self._parse_unary()
+        lhs = self._parse_binary(level + 1)
+        while (op := self._match_binary(level)) is not None:
+            lhs = _BinaryExpr(op, lhs, self._parse_binary(level + 1))
         return lhs
 
     def _parse_unary(self) -> _ExprNode:
-        if self._match_op("!", "!="):
+        if self._match("!", "!="):
             return _UnaryExpr("!", self._parse_unary())
         if self._match("-"):
             return _UnaryExpr("-", self._parse_unary())
@@ -476,18 +405,10 @@ class _ExprParser:
             return _NullExpr()
 
         if self._match("("):
-            if ident == "required_bits":
+            if ident in _SCALAR_FUNCTIONS:
                 arg = self._parse_ternary()
                 self._expect(")")
-                return _RequiredBitsExpr(arg)
-            if ident == "popcount":
-                arg = self._parse_ternary()
-                self._expect(")")
-                return _PopcountExpr(arg)
-            if ident == "bit":
-                arg = self._parse_ternary()
-                self._expect(")")
-                return _BitExpr(arg)
+                return _SCALAR_FUNCTIONS[ident](arg)
             if ident == "bits":
                 val = self._parse_ternary()
                 self._expect(",")
@@ -504,7 +425,7 @@ class _ExprParser:
                 tuple_name = self._parse_identifier()
                 self._expect(",")
                 target = self._parse_ternary()
-                start_index: Optional[_ExprNode] = None
+                start_index: _ExprNode | None = None
                 if self._match(","):
                     start_index = self._parse_ternary()
                 self._expect(")")
@@ -519,7 +440,7 @@ class _ExprParser:
         return _ScalarVarExpr(self._resolve_var(ident))
 
 
-def _lookup_dotted_path(cfg: Dict[str, Any], dotted_path: str) -> Any:
+def _lookup_dotted_path(cfg: dict[str, Any], dotted_path: str) -> Any:
     curr: Any = cfg
     for key in dotted_path.split("."):
         if not isinstance(curr, dict) or key not in curr or curr[key] is None:
@@ -528,7 +449,7 @@ def _lookup_dotted_path(cfg: Dict[str, Any], dotted_path: str) -> Any:
     return curr
 
 
-def _read_param_value(runtime_cfg: Dict[str, Any], param_def: Dict[str, Any]) -> int:
+def _read_param_value(runtime_cfg: dict[str, Any], param_def: dict[str, Any]) -> int:
     default_val = param_def["default"]
     found = None
     path_spec = param_def.get("path")
@@ -555,7 +476,7 @@ class _RangeQuantifier:
 @dataclass(frozen=True)
 class _ValuesQuantifier:
     var: str
-    values: List[int]
+    values: list[int]
 
 
 @dataclass(frozen=True)
@@ -576,13 +497,13 @@ class _CompiledDatasetSpec:
     num_outputs: int
     instructions: int
     domain_size: int
-    quantifiers: List[_Quantifier]
-    row_lets: List[Tuple[str, _ExprNode]]
-    where: Optional[_ExprNode]
-    inputs: List[_ExprNode]
-    outputs: List[_ExprNode]
+    quantifiers: list[_Quantifier]
+    row_lets: list[tuple[str, _ExprNode]]
+    where: _ExprNode | None
+    inputs: list[_ExprNode]
+    outputs: list[_ExprNode]
 
-    def evaluate_point(self, scratch: _EvalEnv) -> Optional[Example]:
+    def evaluate_point(self, scratch: _EvalEnv) -> Example | None:
         for name, ast in self.row_lets:
             scratch.scalars[name] = ast.eval_scalar(scratch)
         if self.where is not None and self.where.eval_scalar(scratch) == 0:
@@ -603,12 +524,12 @@ class _CompiledDatasetSpec:
         }
 
 
-def _compile_dataset_spec(spec: Dict[str, Any], runtime_cfg: Dict[str, Any]) -> _CompiledDatasetSpec:
+def _compile_dataset_spec(spec: dict[str, Any], runtime_cfg: dict[str, Any]) -> _CompiledDatasetSpec:
     env = _EvalEnv()
     for name, param_def in spec.get("params", {}).items():
         env.scalars[name] = _read_param_value(runtime_cfg, param_def)
 
-    raw_static_lets: Dict[str, str] = {
+    raw_static_lets: dict[str, str] = {
         name: expr if isinstance(expr, str) else json.dumps(expr)
         for name, expr in spec.get("let", {}).items()
     }
@@ -657,7 +578,7 @@ def _compile_dataset_spec(spec: Dict[str, Any], runtime_cfg: Dict[str, Any]) -> 
         else default_instructions
     )
 
-    quantifiers: List[_Quantifier] = []
+    quantifiers: list[_Quantifier] = []
     domain_size = 1
     for q_json in spec.get("forall", []):
         var_name = str(q_json["var"])
@@ -693,12 +614,12 @@ def _compile_dataset_spec(spec: Dict[str, Any], runtime_cfg: Dict[str, Any]) -> 
                     raise ValueError(f"{section}.max_examples must be positive")
                 raise ValueError(f"{section}.max_examples sampling is not supported")
 
-    raw_row_lets: Dict[str, str] = {
+    raw_row_lets: dict[str, str] = {
         name: expr if isinstance(expr, str) else json.dumps(expr)
         for name, expr in spec.get("let_row", {}).items()
     }
     compiling_row: set[str] = set()
-    row_lets: List[Tuple[str, _ExprNode]] = []
+    row_lets: list[tuple[str, _ExprNode]] = []
 
     def resolve_tuple_var(name: str) -> str:
         if name in env.tuples:
@@ -786,9 +707,9 @@ def _assign_corner(spec: _CompiledDatasetSpec, env: _EvalEnv, high: bool) -> Non
             env.tuples[q.var] = [val] * q.size
 
 
-def _seed_basis(spec: _CompiledDatasetSpec, count: int = DEFAULT_BASIS_SIZE, seed: int = 0) -> List[Example]:
-    basis: List[Example] = []
-    seen: set[Tuple[Optional[bool], ...]] = set()
+def _seed_basis(spec: _CompiledDatasetSpec, count: int = DEFAULT_BASIS_SIZE, seed: int = 0) -> list[Example]:
+    basis: list[Example] = []
+    seen: set[tuple[bool | None, ...]] = set()
     env = spec.env.copy()
     target_count = max(1, count)
 
@@ -850,12 +771,12 @@ def _seed_basis(spec: _CompiledDatasetSpec, count: int = DEFAULT_BASIS_SIZE, see
 
 
 def build_dataset_from_config(
-    cfg: Dict[str, Any],
+    cfg: dict[str, Any],
     *,
     max_materialized_examples: int = DEFAULT_MAX_MATERIALIZED_EXAMPLES,
     basis_size: int = DEFAULT_BASIS_SIZE,
     seed: int = 0,
-) -> Tuple[List[Example], int, int, int, bool, int]:
+) -> Dataset:
     if "examples" in cfg:
         raw_examples = cfg["examples"]
         if not raw_examples:
@@ -863,7 +784,7 @@ def build_dataset_from_config(
         num_inputs = int(cfg["num_inputs"])
         num_outputs = int(cfg["num_outputs"])
         instructions = int(cfg.get("instructions", DEFAULT_PROGRAM_LENGTH))
-        examples: List[Example] = []
+        examples: list[Example] = []
         for ex in raw_examples:
             inputs = ex["inputs"]
             outputs = ex["outputs"]
@@ -877,7 +798,7 @@ def build_dataset_from_config(
                     "outputs": [None if v is None else bool(v) for v in outputs],
                 }
             )
-        return examples, num_inputs, num_outputs, instructions, True, len(examples)
+        return Dataset(examples, num_inputs, num_outputs, instructions, True, len(examples))
 
     if "forall" in cfg:
         spec_json = cfg
@@ -904,7 +825,7 @@ def build_dataset_from_config(
 
     if not examples:
         raise ValueError("Dataset contains no examples")
-    return (
+    return Dataset(
         examples,
         compiled.num_inputs,
         compiled.num_outputs,
@@ -923,12 +844,12 @@ class Source:
 class ProgramBuilder:
     def __init__(self, num_inputs: int):
         self.num_inputs = num_inputs
-        self.instructions: List[str] = []
-        self.not_inputs: Dict[int, Source] = {}
-        self.and_cache: Dict[Tuple[int, int], Source] = {}
-        self.or_cache: Dict[Tuple[int, int], Source] = {}
-        self.xor_cache: Dict[Tuple[int, int], Source] = {}
-        self.false_source: Optional[Source] = None
+        self.instructions: list[str] = []
+        self.not_inputs: dict[int, Source] = {}
+        self.and_cache: dict[tuple[int, int], Source] = {}
+        self.or_cache: dict[tuple[int, int], Source] = {}
+        self.xor_cache: dict[tuple[int, int], Source] = {}
+        self.false_source: Source | None = None
 
     def input(self, input_idx: int) -> Source:
         return Source(f"I{input_idx}", input_idx + 1)
@@ -948,72 +869,74 @@ class ProgramBuilder:
             self.not_inputs[input_idx] = self._emit("XOR", self.one(), self.input(input_idx))
         return self.not_inputs[input_idx]
 
+    # Both take all of `sources` before combining any of them, so that the instructions which produce the operands
+    # come first in the program.
     def and_all(self, sources: Iterable[Source]) -> Source:
-        items = list(sources)
-        if not items:
-            return self.one()
-        result = items[0]
-        for item in items[1:]:
-            result = self.and_(result, item)
-        return result
+        return functools.reduce(self.and_, list(sources), self.one())
 
     def or_all(self, sources: Iterable[Source]) -> Source:
+        # Not folded from false(): that would emit the constant false even where nothing needs it.
         items = list(sources)
-        if not items:
-            return self.false()
-        result = items[0]
-        for item in items[1:]:
-            result = self.or_(result, item)
-        return result
+        return functools.reduce(self.or_, items) if items else self.false()
 
     def not_(self, source: Source) -> Source:
-        if source.name == "1":
+        if self._is_one(source):
             return self.false()
-        if self.false_source is not None and source.idx == self.false_source.idx:
+        if self._is_false(source):
             return self.one()
         if source.name.startswith("I"):
             return self.literal(int(source.name[1:]), False)
         return self._cached_commutative("XOR", self.one(), source, self.xor_cache, same_is_left=False)
 
     def and_(self, left: Source, right: Source) -> Source:
-        if left.name == "1":
+        if self._is_one(left):
             return right
-        if right.name == "1":
+        if self._is_one(right):
             return left
-        if (self.false_source is not None and left.idx == self.false_source.idx) or (
-            self.false_source is not None and right.idx == self.false_source.idx
-        ):
+        if self._is_false(left) or self._is_false(right):
             return self.false()
         return self._cached_commutative("AND", left, right, self.and_cache, same_is_left=True)
 
     def or_(self, left: Source, right: Source) -> Source:
-        if left.name == "1" or right.name == "1":
+        if self._is_one(left) or self._is_one(right):
             return self.one()
-        if self.false_source is not None and left.idx == self.false_source.idx:
+        if self._is_false(left):
             return right
-        if self.false_source is not None and right.idx == self.false_source.idx:
+        if self._is_false(right):
             return left
         return self._cached_commutative("OR", left, right, self.or_cache, same_is_left=True)
 
     def xor(self, left: Source, right: Source) -> Source:
         if left.idx == right.idx:
             return self.false()
-        if left.name == "1":
+        if self._is_one(left):
             return self.not_(right)
-        if right.name == "1":
+        if self._is_one(right):
             return self.not_(left)
-        if self.false_source is not None and left.idx == self.false_source.idx:
+        if self._is_false(left):
             return right
-        if self.false_source is not None and right.idx == self.false_source.idx:
+        if self._is_false(right):
             return left
         return self._cached_commutative("XOR", left, right, self.xor_cache, same_is_left=False)
+
+    def program_lines(self, outputs: Sequence[Source]) -> tuple[list[str], int]:
+        """The program text with `outputs` as its outputs, and its instruction count."""
+        lines = [*self.instructions, *(f"OUT{out_idx}: {source.name}" for out_idx, source in enumerate(outputs))]
+        return lines, len(self.instructions)
+
+    @staticmethod
+    def _is_one(source: Source) -> bool:
+        return source.name == "1"
+
+    def _is_false(self, source: Source) -> bool:
+        return self.false_source is not None and source.idx == self.false_source.idx
 
     def _cached_commutative(
         self,
         op: str,
         left: Source,
         right: Source,
-        cache: Dict[Tuple[int, int], Source],
+        cache: dict[tuple[int, int], Source],
         *,
         same_is_left: bool,
     ) -> Source:
@@ -1034,7 +957,7 @@ class ProgramBuilder:
         return Source(f"T{instr_idx}", self.num_inputs + 1 + instr_idx)
 
 
-def _input_bits(builder: ProgramBuilder, start: int, width: int) -> List[Source]:
+def _input_bits(builder: ProgramBuilder, start: int, width: int) -> list[Source]:
     return [builder.input(start + bit) for bit in range(width)]
 
 
@@ -1059,10 +982,10 @@ def _gt_zero(builder: ProgramBuilder, bits: Sequence[Source]) -> Source:
     return builder.or_all(bits)
 
 
-def _add_vectors(builder: ProgramBuilder, left: Sequence[Source], right: Sequence[Source]) -> List[Source]:
+def _add_vectors(builder: ProgramBuilder, left: Sequence[Source], right: Sequence[Source]) -> list[Source]:
     width = max(len(left), len(right))
     carry = builder.false()
-    result: List[Source] = []
+    result: list[Source] = []
     for bit_idx in range(width):
         a = left[bit_idx] if bit_idx < len(left) else builder.false()
         b = right[bit_idx] if bit_idx < len(right) else builder.false()
@@ -1073,12 +996,12 @@ def _add_vectors(builder: ProgramBuilder, left: Sequence[Source], right: Sequenc
     return result
 
 
-def _sum_vectors(builder: ProgramBuilder, vectors: Sequence[Sequence[Source]]) -> List[Source]:
+def _sum_vectors(builder: ProgramBuilder, vectors: Sequence[Sequence[Source]]) -> list[Source]:
     terms = [list(vector) for vector in vectors]
     if not terms:
         return [builder.false()]
     while len(terms) > 1:
-        next_terms: List[List[Source]] = []
+        next_terms: list[list[Source]] = []
         for idx in range(0, len(terms), 2):
             if idx + 1 < len(terms):
                 next_terms.append(_add_vectors(builder, terms[idx], terms[idx + 1]))
@@ -1102,7 +1025,7 @@ def _raw_neighbor_count(
     bits_per_state: int,
     cell_count: int,
     counted_state: int,
-) -> List[Source]:
+) -> list[Source]:
     return _sum_vectors(
         builder,
         [[_state_eq(builder, cell_idx, bits_per_state, counted_state)] for cell_idx in range(1, cell_count)]
@@ -1121,7 +1044,7 @@ def _raw_neighbor_any(
     )
 
 
-def _compressed_moore_count(builder: ProgramBuilder) -> List[Source]:
+def _compressed_moore_count(builder: ProgramBuilder) -> list[Source]:
     return _sum_vectors(
         builder,
         [
@@ -1132,7 +1055,7 @@ def _compressed_moore_count(builder: ProgramBuilder) -> List[Source]:
     )
 
 
-def _compressed_fire_count(builder: ProgramBuilder) -> List[Source]:
+def _compressed_fire_count(builder: ProgramBuilder) -> list[Source]:
     return _sum_vectors(
         builder,
         [
@@ -1147,9 +1070,9 @@ def _or_state_terms(
     builder: ProgramBuilder,
     *,
     output_width: int,
-    terms: Iterable[Tuple[Source, int]],
-) -> List[Source]:
-    outputs: List[List[Source]] = [[] for _ in range(output_width)]
+    terms: Iterable[tuple[Source, int]],
+) -> list[Source]:
+    outputs: list[list[Source]] = [[] for _ in range(output_width)]
     for condition, value in terms:
         for bit_idx in range(output_width):
             if value & (1 << bit_idx):
@@ -1157,24 +1080,24 @@ def _or_state_terms(
     return [builder.or_all(bit_terms) for bit_terms in outputs]
 
 
-def _life_outputs(builder: ProgramBuilder, center_alive: Source, count_bits: Sequence[Source]) -> List[Source]:
+def _life_outputs(builder: ProgramBuilder, center_alive: Source, count_bits: Sequence[Source]) -> list[Source]:
     born = _eq_const(builder, count_bits, 3)
     survives = builder.and_(center_alive, _eq_const(builder, count_bits, 2))
     return [builder.or_(born, survives)]
 
 
-def _maze_outputs(builder: ProgramBuilder, center_alive: Source, count_bits: Sequence[Source]) -> List[Source]:
+def _maze_outputs(builder: ProgramBuilder, center_alive: Source, count_bits: Sequence[Source]) -> list[Source]:
     return [builder.or_(_eq_const(builder, count_bits, 3), builder.and_(center_alive, _lt_const(builder, count_bits, 6)))]
 
 
-def _brian_outputs(builder: ProgramBuilder, center_bits: Sequence[Source], count_bits: Sequence[Source]) -> List[Source]:
+def _brian_outputs(builder: ProgramBuilder, center_bits: Sequence[Source], count_bits: Sequence[Source]) -> list[Source]:
     center_dead = _eq_const(builder, center_bits, 0)
     center_alive = _eq_const(builder, center_bits, 1)
     birth = builder.and_(center_dead, _eq_const(builder, count_bits, 2))
     return [birth, center_alive]
 
 
-def _fire_outputs(builder: ProgramBuilder, center_bits: Sequence[Source], has_fire: Source) -> List[Source]:
+def _fire_outputs(builder: ProgramBuilder, center_bits: Sequence[Source], has_fire: Source) -> list[Source]:
     center_tree = _eq_const(builder, center_bits, 1)
     center_fire = _eq_const(builder, center_bits, 2)
     center_ash = _eq_const(builder, center_bits, 3)
@@ -1187,7 +1110,7 @@ def _fire_outputs(builder: ProgramBuilder, center_bits: Sequence[Source], has_fi
     ]
 
 
-def _wire_outputs(builder: ProgramBuilder, center_bits: Sequence[Source], count_bits: Sequence[Source]) -> List[Source]:
+def _wire_outputs(builder: ProgramBuilder, center_bits: Sequence[Source], count_bits: Sequence[Source]) -> list[Source]:
     center_conductor = _eq_const(builder, center_bits, 1)
     center_head = _eq_const(builder, center_bits, 2)
     center_tail = _eq_const(builder, center_bits, 3)
@@ -1206,10 +1129,9 @@ def _excitable_outputs(
     center_bits: Sequence[Source],
     has_excited_neighbor: Source,
     state_count: int,
-) -> List[Source]:
-    terms: List[Tuple[Source, int]] = [(builder.and_(_eq_const(builder, center_bits, 0), has_excited_neighbor), 1)]
-    for center in range(1, state_count - 1):
-        terms.append((_eq_const(builder, center_bits, center), center + 1))
+) -> list[Source]:
+    terms: list[tuple[Source, int]] = [(builder.and_(_eq_const(builder, center_bits, 0), has_excited_neighbor), 1)]
+    terms.extend((_eq_const(builder, center_bits, center), center + 1) for center in range(1, state_count - 1))
     return _or_state_terms(builder, output_width=len(center_bits), terms=terms)
 
 
@@ -1219,8 +1141,8 @@ def _cyclic_outputs(
     center_bits: Sequence[Source],
     successor_has_neighbor: Sequence[Source] | Source,
     state_count: int,
-) -> List[Source]:
-    output_terms: List[List[Source]] = [[] for _ in range(len(center_bits))]
+) -> list[Source]:
+    output_terms: list[list[Source]] = [[] for _ in range(len(center_bits))]
     for center in range(state_count):
         successor = (center + 1) % state_count
         center_match = _eq_const(builder, center_bits, center)
@@ -1243,7 +1165,7 @@ def _cyclic_outputs(
     return [builder.or_all(terms) for terms in output_terms]
 
 
-def _fluid_outputs(builder: ProgramBuilder, up: Source, down: Source, left: Source, right: Source) -> List[Source]:
+def _fluid_outputs(builder: ProgramBuilder, up: Source, down: Source, left: Source, right: Source) -> list[Source]:
     # A head-on collision is the only event: one axis carries both of its particles and the other axis none.
     # It complements all four particles, and without it every particle passes through.
     axes_differ = builder.xor(up, left)
@@ -1252,7 +1174,7 @@ def _fluid_outputs(builder: ProgramBuilder, up: Source, down: Source, left: Sour
     return [builder.xor(particle, collision) for particle in (up, down, left, right)]
 
 
-def _critters_outputs(builder: ProgramBuilder, cells: Sequence[Source]) -> List[Source]:
+def _critters_outputs(builder: ProgramBuilder, cells: Sequence[Source]) -> list[Source]:
     # The block is two diagonal pairs, (0, 3) and (1, 2); rotating it by 180 degrees swaps the cells of each pair.
     pairs = [(0, 3), (1, 2)]
     one_alive = [builder.xor(cells[first], cells[second]) for first, second in pairs]
@@ -1264,11 +1186,11 @@ def _critters_outputs(builder: ProgramBuilder, cells: Sequence[Source]) -> List[
     two = builder.xor(two_or_three, three)
     toggle = builder.not_(two)
 
-    change: Dict[int, Source] = {}
-    for pair, differs in zip(pairs, one_alive):
+    change: dict[int, Source] = {}
+    for pair, differs in zip(pairs, one_alive, strict=True):
         # With three alive, a cell takes the value of its partner, which changes it only if the two differ.
         pair_change = builder.xor(builder.and_(three, differs), toggle)
-        change.update({cell: pair_change for cell in pair})
+        change.update(dict.fromkeys(pair, pair_change))
     return [builder.xor(cell, change[idx]) for idx, cell in enumerate(cells)]
 
 
@@ -1278,7 +1200,7 @@ def _traffic_outputs(
     previous: Sequence[Source],
     center: Sequence[Source],
     following: Sequence[Source],
-) -> List[Source]:
+) -> list[Source]:
     # A state is two bits, one per kind of car, and never both: the dataset has no row with such a state.
     # The phase picks the kind that moves in this sub-step; the bit of the other kind is copied.
     other_phase = builder.not_(phase)
@@ -1298,48 +1220,55 @@ def _traffic_outputs(
     ]
 
 
-def _build_ca_circuit(dataset_name: str, num_inputs: int, num_outputs: int) -> Optional[List[str]]:
+def _build_ca_circuit(dataset_name: str, num_inputs: int, num_outputs: int) -> tuple[list[str], int] | None:
+    """A gate network for a cellular automaton dataset of the given shape, or None if there is none."""
     builder = ProgramBuilder(num_inputs)
-    outputs: Optional[List[Source]] = None
+    outputs: list[Source] | None = None
+    shape = (num_inputs, num_outputs)
 
     if dataset_name == "gol":
         dataset_name = "life-compressed"
 
-    if dataset_name == "life" and (num_inputs, num_outputs) == (9, 1):
-        outputs = _life_outputs(builder, builder.input(0), _raw_neighbor_count(builder, bits_per_state=1, cell_count=9, counted_state=1))
-    elif dataset_name == "life-compressed" and (num_inputs, num_outputs) == (7, 1):
+    if dataset_name == "life" and shape == (9, 1):
+        neighbors = _raw_neighbor_count(builder, bits_per_state=1, cell_count=9, counted_state=1)
+        outputs = _life_outputs(builder, builder.input(0), neighbors)
+    elif dataset_name == "life-compressed" and shape == (7, 1):
         outputs = _life_outputs(builder, builder.input(6), _compressed_moore_count(builder))
-    elif dataset_name == "maze" and (num_inputs, num_outputs) == (9, 1):
-        outputs = _maze_outputs(builder, builder.input(0), _raw_neighbor_count(builder, bits_per_state=1, cell_count=9, counted_state=1))
-    elif dataset_name == "maze-compressed" and (num_inputs, num_outputs) == (7, 1):
+    elif dataset_name == "maze" and shape == (9, 1):
+        neighbors = _raw_neighbor_count(builder, bits_per_state=1, cell_count=9, counted_state=1)
+        outputs = _maze_outputs(builder, builder.input(0), neighbors)
+    elif dataset_name == "maze-compressed" and shape == (7, 1):
         outputs = _maze_outputs(builder, builder.input(6), _compressed_moore_count(builder))
-    elif dataset_name == "brian" and (num_inputs, num_outputs) == (18, 2):
-        outputs = _brian_outputs(builder, _input_bits(builder, 0, 2), _raw_neighbor_count(builder, bits_per_state=2, cell_count=9, counted_state=1))
-    elif dataset_name == "brian-compressed" and (num_inputs, num_outputs) == (8, 2):
+    elif dataset_name == "brian" and shape == (18, 2):
+        neighbors = _raw_neighbor_count(builder, bits_per_state=2, cell_count=9, counted_state=1)
+        outputs = _brian_outputs(builder, _input_bits(builder, 0, 2), neighbors)
+    elif dataset_name == "brian-compressed" and shape == (8, 2):
         outputs = _brian_outputs(builder, _input_bits(builder, 6, 2), _compressed_moore_count(builder))
-    elif dataset_name == "fire" and (num_inputs, num_outputs) == (10, 2):
-        outputs = _fire_outputs(builder, _input_bits(builder, 0, 2), _raw_neighbor_any(builder, bits_per_state=2, cell_count=5, counted_state=2))
-    elif dataset_name == "fire-compressed" and (num_inputs, num_outputs) == (6, 2):
+    elif dataset_name == "fire" and shape == (10, 2):
+        neighbors = _raw_neighbor_any(builder, bits_per_state=2, cell_count=5, counted_state=2)
+        outputs = _fire_outputs(builder, _input_bits(builder, 0, 2), neighbors)
+    elif dataset_name == "fire-compressed" and shape == (6, 2):
         outputs = _fire_outputs(builder, _input_bits(builder, 4, 2), _gt_zero(builder, _compressed_fire_count(builder)))
-    elif dataset_name == "wire" and (num_inputs, num_outputs) == (18, 2):
-        outputs = _wire_outputs(builder, _input_bits(builder, 0, 2), _raw_neighbor_count(builder, bits_per_state=2, cell_count=9, counted_state=2))
-    elif dataset_name == "wire-compressed" and (num_inputs, num_outputs) == (8, 2):
+    elif dataset_name == "wire" and shape == (18, 2):
+        neighbors = _raw_neighbor_count(builder, bits_per_state=2, cell_count=9, counted_state=2)
+        outputs = _wire_outputs(builder, _input_bits(builder, 0, 2), neighbors)
+    elif dataset_name == "wire-compressed" and shape == (8, 2):
         outputs = _wire_outputs(builder, _input_bits(builder, 6, 2), _compressed_moore_count(builder))
-    elif dataset_name == "excitable" and num_inputs == 27 and num_outputs == 3:
+    elif dataset_name == "excitable" and shape == (27, 3):
         outputs = _excitable_outputs(
             builder,
             center_bits=_input_bits(builder, 0, 3),
             has_excited_neighbor=_raw_neighbor_any(builder, bits_per_state=3, cell_count=9, counted_state=1),
             state_count=8,
         )
-    elif dataset_name == "excitable-compressed" and num_inputs == 9 and num_outputs == 3:
+    elif dataset_name == "excitable-compressed" and shape == (9, 3):
         outputs = _excitable_outputs(
             builder,
             center_bits=_input_bits(builder, 6, 3),
             has_excited_neighbor=_gt_zero(builder, _compressed_moore_count(builder)),
             state_count=8,
         )
-    elif dataset_name == "cyclic" and num_inputs == 45 and num_outputs == 5:
+    elif dataset_name == "cyclic" and shape == (45, 5):
         has_successor = [
             _raw_neighbor_any(builder, bits_per_state=5, cell_count=9, counted_state=(center + 1) % 32)
             for center in range(32)
@@ -1350,20 +1279,20 @@ def _build_ca_circuit(dataset_name: str, num_inputs: int, num_outputs: int) -> O
             successor_has_neighbor=has_successor,
             state_count=32,
         )
-    elif dataset_name == "cyclic-compressed" and num_inputs == 11 and num_outputs == 5:
+    elif dataset_name == "cyclic-compressed" and shape == (11, 5):
         outputs = _cyclic_outputs(
             builder,
             center_bits=_input_bits(builder, 6, 5),
             successor_has_neighbor=_gt_zero(builder, _compressed_moore_count(builder)),
             state_count=32,
         )
-    elif dataset_name == "fluid" and (num_inputs, num_outputs) == (16, 4):
+    elif dataset_name == "fluid" and shape == (16, 4):
         # Each neighbor contributes the one particle that heads into the cell; inputs are four bits per neighbor.
         up, down, left, right = (builder.input(4 * cell + bit) for cell, bit in ((1, 0), (0, 1), (3, 2), (2, 3)))
         outputs = _fluid_outputs(builder, up, down, left, right)
-    elif dataset_name == "critters" and (num_inputs, num_outputs) == (4, 4):
+    elif dataset_name == "critters" and shape == (4, 4):
         outputs = _critters_outputs(builder, _input_bits(builder, 0, 4))
-    elif dataset_name == "traffic" and (num_inputs, num_outputs) == (7, 2):
+    elif dataset_name == "traffic" and shape == (7, 2):
         outputs = _traffic_outputs(
             builder,
             builder.input(0),
@@ -1374,16 +1303,13 @@ def _build_ca_circuit(dataset_name: str, num_inputs: int, num_outputs: int) -> O
 
     if outputs is None:
         return None
-
-    lines = list(builder.instructions)
-    lines.extend(f"OUT{out_idx}: {source.name}" for out_idx, source in enumerate(outputs))
-    return lines
+    return builder.program_lines(outputs)
 
 
-def _eval_assumption_lines(lines: Sequence[str], inputs: Sequence[bool], num_outputs: int) -> List[bool]:
-    values: Dict[str, bool] = {"1": True}
+def _eval_assumption_lines(lines: Sequence[str], inputs: Sequence[bool], num_outputs: int) -> list[bool]:
+    values: dict[str, bool] = {"1": True}
     values.update({f"I{idx}": bool(value) for idx, value in enumerate(inputs)})
-    outputs: List[Optional[bool]] = [None] * num_outputs
+    outputs: list[bool | None] = [None] * num_outputs
 
     for line in lines:
         if not line or line.startswith("#"):
@@ -1412,13 +1338,14 @@ def _eval_assumption_lines(lines: Sequence[str], inputs: Sequence[bool], num_out
 
 def _maybe_circuit_assumptions(
     dataset_name: str,
-    examples: List[Example],
+    examples: list[Example],
     num_inputs: int,
     num_outputs: int,
-) -> Optional[Tuple[List[str], int]]:
-    lines = _build_ca_circuit(dataset_name, num_inputs, num_outputs)
-    if lines is None:
+) -> tuple[list[str], int] | None:
+    circuit = _build_ca_circuit(dataset_name, num_inputs, num_outputs)
+    if circuit is None:
         return None
+    lines, _ = circuit
 
     for ex in examples:
         inputs = ex["inputs"]
@@ -1429,30 +1356,24 @@ def _maybe_circuit_assumptions(
         for out_idx, expected in enumerate(outputs):
             if expected is not None and generated[out_idx] != bool(expected):
                 return None
+    return circuit
 
-    return lines, sum(1 for line in lines if line.startswith("T"))
 
-
-def _load_examples(args: argparse.Namespace) -> Tuple[List[Example], int, int, int, bool, int]:
+def _load_dataset(args: argparse.Namespace) -> Dataset:
     if args.config:
         with Path(args.config).open("r", encoding="utf-8") as file:
             cfg = json.load(file)
     else:
         cfg = default_dataset_config(args.dataset)
 
-    max_materialized = getattr(args, "max_materialized_examples", DEFAULT_MAX_MATERIALIZED_EXAMPLES)
-    examples, num_inputs, num_outputs, cfg_instructions, fully_materialized, domain_size = build_dataset_from_config(
-        cfg,
-        max_materialized_examples=max_materialized,
-    )
-    instructions = cfg_instructions
+    dataset = build_dataset_from_config(cfg, max_materialized_examples=args.max_materialized_examples)
     if args.instructions is not None:
-        instructions = args.instructions
-    return examples, num_inputs, num_outputs, instructions, fully_materialized, domain_size
+        dataset = dataset._replace(instructions=args.instructions)
+    return dataset
 
 
-def _check_examples(examples: List[Example], num_inputs: int, num_outputs: int) -> Dict[Tuple[bool, ...], IOList]:
-    by_input: Dict[Tuple[bool, ...], IOList] = {}
+def _check_examples(examples: list[Example], num_inputs: int, num_outputs: int) -> dict[tuple[bool, ...], IOList]:
+    by_input: dict[tuple[bool, ...], IOList] = {}
     for ex in examples:
         inputs = ex["inputs"]
         outputs = ex["outputs"]
@@ -1464,25 +1385,26 @@ def _check_examples(examples: List[Example], num_inputs: int, num_outputs: int) 
         key = tuple(bool(value) for value in inputs)
         normalized_outputs: IOList = [None if value is None else bool(value) for value in outputs]
         previous = by_input.get(key)
-        if previous is not None:
-            for out_idx, (old, new) in enumerate(zip(previous, normalized_outputs)):
-                if old is not None and new is not None and old != new:
-                    raise ValueError(f"Conflicting outputs for duplicate input {key} at OUT{out_idx}")
-            by_input[key] = [old if new is None else new if old is None else old for old, new in zip(previous, normalized_outputs)]
-        else:
+        if previous is None:
             by_input[key] = normalized_outputs
+            continue
+        for out_idx, (old, new) in enumerate(zip(previous, normalized_outputs, strict=True)):
+            if old is not None and new is not None and old != new:
+                raise ValueError(f"Conflicting outputs for duplicate input {key} at OUT{out_idx}")
+        # A duplicate can only fill in don't-cares.
+        by_input[key] = [new if old is None else old for old, new in zip(previous, normalized_outputs, strict=True)]
     return by_input
 
 
 def build_assumption_lines(
-    examples: List[Example],
+    examples: list[Example],
     num_inputs: int,
     num_outputs: int,
     *,
-    dataset_name: Optional[str] = None,
+    dataset_name: str | None = None,
     strategy: str = "circuit",
     fully_materialized: bool = True,
-) -> Tuple[List[str], int]:
+) -> tuple[list[str], int]:
     if strategy not in {"circuit", "dnf"}:
         raise ValueError(f"Unknown assumption strategy: {strategy}")
     if strategy == "circuit" and dataset_name is not None:
@@ -1497,14 +1419,14 @@ def build_assumption_lines(
 
     by_input = _check_examples(examples, num_inputs, num_outputs)
     builder = ProgramBuilder(num_inputs)
-    minterm_cache: Dict[Tuple[bool, ...], Source] = {}
+    minterm_cache: dict[tuple[bool, ...], Source] = {}
 
-    def minterm(inputs: Tuple[bool, ...]) -> Source:
+    def minterm(inputs: tuple[bool, ...]) -> Source:
         if inputs not in minterm_cache:
             minterm_cache[inputs] = builder.and_all(builder.literal(idx, value) for idx, value in enumerate(inputs))
         return minterm_cache[inputs]
 
-    output_sources: List[Source] = []
+    output_sources: list[Source] = []
     for out_idx in range(num_outputs):
         true_terms = [
             minterm(inputs)
@@ -1512,11 +1434,7 @@ def build_assumption_lines(
             if outputs[out_idx] is True
         ]
         output_sources.append(builder.or_all(true_terms))
-
-    lines = list(builder.instructions)
-    for out_idx, source in enumerate(output_sources):
-        lines.append(f"OUT{out_idx}: {source.name}")
-    return lines, len(builder.instructions)
+    return builder.program_lines(output_sources)
 
 
 def main() -> None:
@@ -1535,30 +1453,32 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    examples, num_inputs, num_outputs, configured_instructions, fully_materialized, domain_size = _load_examples(args)
-    dataset_name = None if args.config else args.dataset
+    dataset = _load_dataset(args)
     lines, required_instructions = build_assumption_lines(
-        examples,
-        num_inputs,
-        num_outputs,
-        dataset_name=dataset_name,
+        dataset.examples,
+        dataset.num_inputs,
+        dataset.num_outputs,
+        dataset_name=None if args.config else args.dataset,
         strategy=args.strategy,
-        fully_materialized=fully_materialized,
+        fully_materialized=dataset.fully_materialized,
     )
     if required_instructions > args.max_generated_instructions:
         raise SystemExit(
             f"Generated {required_instructions} instructions, exceeding --max-generated-instructions={args.max_generated_instructions}"
         )
 
+    examples = str(len(dataset.examples))
+    if not dataset.fully_materialized:
+        examples += f" (sampled basis of {dataset.domain_size})"
     output_lines = [
-        f"# dataset: {args.config if args.config else args.dataset}",
-        f"# examples: {len(examples) if fully_materialized else f'{len(examples)} (sampled basis of {domain_size})'}",
-        f"# inputs: {num_inputs}",
-        f"# outputs: {num_outputs}",
+        f"# dataset: {args.config or args.dataset}",
+        f"# examples: {examples}",
+        f"# inputs: {dataset.num_inputs}",
+        f"# outputs: {dataset.num_outputs}",
         f"# strategy: {args.strategy}",
         f"# required-instructions: {required_instructions}",
     ]
-    if configured_instructions != required_instructions:
+    if dataset.instructions != required_instructions:
         output_lines.append(f"# run with: --instructions {required_instructions} --assume <this-file>")
     else:
         output_lines.append("# run with: --assume <this-file>")

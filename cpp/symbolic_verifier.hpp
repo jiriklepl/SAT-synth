@@ -66,7 +66,6 @@ public:
     int num_outputs() const noexcept { return num_outputs_; }
     std::span<const Example> examples() const noexcept { return examples_; }
     const PackedExamples &packed() const noexcept { return packed_; }
-    bool has_symbolic_verifier() const noexcept { return verifier_ != nullptr; }
     std::size_t basis_generation() const noexcept { return basis_generation_; }
 
     void mark_verified(const std::string &key);

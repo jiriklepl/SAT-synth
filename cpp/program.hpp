@@ -361,8 +361,6 @@ void require_valid_program(const Program &program, int num_inputs, int num_outpu
 PackedExamples pack_examples(std::span<const Example> examples, int num_inputs, int num_outputs);
 std::vector<PackedMask> evaluate_all_sources(const Program &program, std::span<const PackedMask> input_masks,
                                              const PackedMask &all_examples_mask);
-std::vector<PackedMask> evaluate_program_masks(const Program &program, std::span<const PackedMask> input_masks,
-                                               const PackedMask &all_examples_mask);
 bool verify_program_packed_ok(const Program &program, const PackedExamples &packed, int num_outputs);
 std::vector<std::size_t> verify_program_packed(const Program &program, const PackedExamples &packed, int num_outputs);
 std::vector<std::size_t> verify_program(const Program &program, std::span<const Example> examples, int num_inputs,

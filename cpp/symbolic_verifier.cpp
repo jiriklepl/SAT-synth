@@ -146,10 +146,12 @@ public:
                     return cells[static_cast<std::size_t>(idx)];
                 }
                 const z3::expr idx = self->to_int(*n.index);
-                auto select_range = [&_self=self, &cells, idx](this auto &self, std::size_t lo, std::size_t hi) -> z3::expr {
+                auto select_range = [lowering = self, &cells, idx](this auto &recurse, std::size_t lo,
+                                                                   std::size_t hi) -> z3::expr {
                     if (lo + 1 == hi) return cells[lo];
                     const std::size_t mid = lo + (hi - lo) / 2;
-                    return z3::ite(idx < _self->bv(static_cast<std::int64_t>(mid)), self(lo, mid), self(mid, hi));
+                    return z3::ite(idx < lowering->bv(static_cast<std::int64_t>(mid)), recurse(lo, mid),
+                                   recurse(mid, hi));
                 };
                 return select_range(0, cells.size());
             }

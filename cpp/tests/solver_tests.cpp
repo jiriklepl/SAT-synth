@@ -129,8 +129,8 @@ TEST_CASE("solver profiles post-processing when enabled") {
     SolveOptions options;
     options.profile = &profile;
     options.assumptions.instructions = {
-        InstructionAssumption{0, kOpXor, 1, 2},
-        InstructionAssumption{1, kOpAnd, kSourceConstantOne, 3},
+        InstructionAssumption{0, {kOpXor, 1, 2}},
+        InstructionAssumption{1, {kOpAnd, kSourceConstantOne, 3}},
     };
     options.assumptions.outputs = {OutputAssumption{0, 4}};
     options.postprocess.enabled = true;
@@ -145,7 +145,7 @@ TEST_CASE("solver profiles post-processing when enabled") {
 
 TEST_CASE("solver applies assumptions before solving") {
     SolveOptions options;
-    options.assumptions.instructions.push_back({0, kOpXor, 1, 2});
+    options.assumptions.instructions.push_back({0, {kOpXor, 1, 2}});
     options.assumptions.outputs.push_back({0, 3});
     const SolveResult result = solve_config(xor_config(1), options);
     REQUIRE(result.status == SolveStatus::Sat);
@@ -154,7 +154,7 @@ TEST_CASE("solver applies assumptions before solving") {
     REQUIRE(result.program->outputs[0] == 3);
 
     SolveOptions contradictory;
-    contradictory.assumptions.instructions.push_back({0, kOpAnd, 1, 1});
+    contradictory.assumptions.instructions.push_back({0, {kOpAnd, 1, 1}});
     const SolveResult unsat = solve_config(xor_config(1), contradictory);
     REQUIRE(unsat.status == SolveStatus::Unsat);
 }
@@ -164,7 +164,7 @@ TEST_CASE("solver checks a completely assumed program without the solver") {
     SolveOptions options;
     options.profile = &profile;
     // Operands are deliberately not in encoding order.
-    options.assumptions.instructions = {{0, kOpXor, 2, 1}, {1, kOpAnd, 3, kSourceConstantOne}};
+    options.assumptions.instructions = {{0, {kOpXor, 2, 1}}, {1, {kOpAnd, 3, kSourceConstantOne}}};
     options.assumptions.outputs = {{0, 4}};
     const SolveResult result = solve_config(xor_config(2), options);
     REQUIRE(result.status == SolveStatus::Sat);
@@ -180,9 +180,9 @@ TEST_CASE("solver checks a completely assumed program without the solver") {
     }
     SECTION("a program that the encoding cannot express is unsatisfiable") {
         // AND with equal operands and a forward reference violate the structural constraints.
-        options.assumptions.instructions = {{0, kOpXor, 1, 2}, {1, kOpAnd, 3, 3}};
+        options.assumptions.instructions = {{0, {kOpXor, 1, 2}}, {1, {kOpAnd, 3, 3}}};
         REQUIRE(solve_config(xor_config(2), options).status == SolveStatus::Unsat);
-        options.assumptions.instructions = {{0, kOpXor, 1, 4}, {1, kOpAnd, kSourceConstantOne, 3}};
+        options.assumptions.instructions = {{0, {kOpXor, 1, 4}}, {1, {kOpAnd, kSourceConstantOne, 3}}};
         REQUIRE(solve_config(xor_config(2), options).status == SolveStatus::Unsat);
         REQUIRE(profile.solver_checks == 0);
     }
@@ -192,7 +192,7 @@ TEST_CASE("solver checks a completely assumed program without the solver") {
         REQUIRE(profile.solver_checks > 0);
     }
     SECTION("duplicate assumptions are left to the solver") {
-        options.assumptions.instructions = {{0, kOpXor, 1, 2}, {0, kOpAnd, 1, 2}};
+        options.assumptions.instructions = {{0, {kOpXor, 1, 2}}, {0, {kOpAnd, 1, 2}}};
         REQUIRE(solve_config(xor_config(2), options).status == SolveStatus::Unsat);
         REQUIRE(profile.solver_checks > 0);
     }
@@ -202,7 +202,7 @@ TEST_CASE("solver accepts partial assumptions with operands in either order") {
     ProfileData profile;
     SolveOptions options;
     options.profile = &profile;
-    options.assumptions.instructions.push_back({0, kOpXor, 2, 1});
+    options.assumptions.instructions.push_back({0, {kOpXor, 2, 1}});
     const SolveResult result = solve_config(xor_config(1), options);
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(profile.solver_checks > 0);
@@ -212,7 +212,7 @@ TEST_CASE("solver accepts partial assumptions with operands in either order") {
 TEST_CASE("solver exports SMT2 with structure, assumptions, and examples") {
     SolveOptions options;
     options.batch_size = 2;
-    options.assumptions.instructions.push_back({0, kOpXor, 1, 2});
+    options.assumptions.instructions.push_back({0, {kOpXor, 1, 2}});
     options.assumptions.outputs.push_back({0, 3});
 
     const std::string smt2 = make_smt2(xor_config(1), options);

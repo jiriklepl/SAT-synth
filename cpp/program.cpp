@@ -234,17 +234,6 @@ std::vector<PackedMask> evaluate_all_sources(const Program &program, std::span<c
     return values;
 }
 
-std::vector<PackedMask> evaluate_program_masks(const Program &program, std::span<const PackedMask> input_masks,
-                                               const PackedMask &all_examples_mask) {
-    const std::vector<PackedMask> values = evaluate_all_sources(program, input_masks, all_examples_mask);
-    std::vector<PackedMask> outputs;
-    outputs.reserve(program.outputs.size());
-    for (const int selector : program.outputs) {
-        outputs.push_back(values[static_cast<std::size_t>(selector)]);
-    }
-    return outputs;
-}
-
 namespace {
 
 // Calls `visit` for every output with the value that `program` computes for it on `packed`, the expected value and
