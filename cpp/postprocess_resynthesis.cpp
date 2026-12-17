@@ -40,9 +40,9 @@ constexpr std::size_t kMaxWindowPorts = std::numeric_limits<std::uint64_t>::digi
 constexpr std::uint64_t kAllPorts = ~std::uint64_t{0};
 
 struct Window {
-    std::vector<int> nodes;    // sorted sources of the instructions to replace
-    std::vector<int> inputs;   // sorted non-constant sources read from outside the window
-    std::vector<int> outputs;  // sorted window nodes that are read outside the window or are program outputs
+    std::vector<int> instructions;  // sorted sources of the instructions to replace
+    std::vector<int> inputs;        // sorted non-constant sources read from outside the window
+    std::vector<int> outputs;       // sorted instructions of the window that are read outside it or are program outputs
 };
 
 // What a replacement for a window has to compute.
@@ -78,8 +78,8 @@ std::vector<std::vector<int>> rooted_windows(int root, const Program &program, i
 
         std::vector<std::set<int>> grown;
         if (selected.size() < size) {
-            for (const int node : selected) {
-                for (const int operand : operands(instruction_at(program, num_inputs, node))) {
+            for (const int source : selected) {
+                for (const int operand : operands(instruction_at(program, num_inputs, source))) {
                     if (!is_instruction(program, num_inputs, operand) || selected.contains(operand)) continue;
                     const bool read_only_inside = std::ranges::all_of(
                         users[static_cast<std::size_t>(operand)], [&](int user) { return selected.contains(user); });
@@ -99,20 +99,20 @@ std::vector<std::vector<int>> rooted_windows(int root, const Program &program, i
     return {complete.begin(), complete.end()};
 }
 
-Window make_window(std::vector<int> nodes, const Program &program, int num_inputs,
+Window make_window(std::vector<int> instructions, const Program &program, int num_inputs,
                    const std::vector<std::vector<int>> &users, const std::set<int> &program_outputs) {
     Window window;
-    const std::set<int> node_set(nodes.begin(), nodes.end());
+    const std::set<int> inside(instructions.begin(), instructions.end());
     std::set<int> inputs;
-    for (const int node : nodes) {
-        for (const int operand : operands(instruction_at(program, num_inputs, node))) {
-            if (operand != kSourceConstantOne && !node_set.contains(operand)) inputs.insert(operand);
+    for (const int source : instructions) {
+        for (const int operand : operands(instruction_at(program, num_inputs, source))) {
+            if (operand != kSourceConstantOne && !inside.contains(operand)) inputs.insert(operand);
         }
-        const bool read_outside = std::ranges::any_of(users[static_cast<std::size_t>(node)],
-                                                      [&](int user) { return !node_set.contains(user); });
-        if (read_outside || program_outputs.contains(node)) window.outputs.push_back(node);
+        const bool read_outside = std::ranges::any_of(users[static_cast<std::size_t>(source)],
+                                                      [&](int user) { return !inside.contains(user); });
+        if (read_outside || program_outputs.contains(source)) window.outputs.push_back(source);
     }
-    window.nodes = std::move(nodes);
+    window.instructions = std::move(instructions);
     window.inputs.assign(inputs.begin(), inputs.end());
     return window;
 }
@@ -253,12 +253,13 @@ ProgramDag replace_window(const ProgramDag &base, int num_inputs, const Window &
     const auto reroute = [&](int &source) {
         if (const auto it = rerouted.find(source); it != rerouted.end()) source = it->second;
     };
-    for (auto &[source, instr] : dag.nodes) for_each_operand(instr, reroute);
+    for (auto &[source, instr] : dag.instructions)
+        for_each_operand(instr, reroute);
     std::ranges::for_each(dag.outputs, reroute);
     for (std::size_t idx = 0; idx < local.instrs.size(); ++idx) {
         Instruction instr = local.instrs[idx];
         for_each_operand(instr, [&](int &operand) { operand = translate(operand); });
-        dag.nodes[first_fresh + static_cast<int>(idx)] = instr;
+        dag.instructions[first_fresh + static_cast<int>(idx)] = instr;
     }
     return dag;
 }
@@ -268,9 +269,10 @@ ProgramDag replace_window(const ProgramDag &base, int num_inputs, const Window &
 void generate_resynthesis_candidates(GeneratorContext &context, GeneratorRun &run) {
     const Program &base = context.base;
     const int num_inputs = context.num_inputs;
-    const std::size_t max_nodes = context.options.resynthesis_maxnodes;
+    const std::size_t max_instructions = context.options.resynthesis_max_instructions;
     const std::size_t patience = context.options.resynthesis_patience;
-    if (base.instrs.size() < kMinResynthesisMaxNodes || max_nodes < kMinResynthesisMaxNodes) return;
+    if (base.instrs.size() < kMinResynthesisMaxInstructions || max_instructions < kMinResynthesisMaxInstructions)
+        return;
 
     const std::vector<std::vector<int>> users = source_users(base, num_inputs);
     const std::set<int> program_outputs(base.outputs.begin(), base.outputs.end());
@@ -280,16 +282,18 @@ void generate_resynthesis_candidates(GeneratorContext &context, GeneratorRun &ru
     std::size_t resynthesized = 0;
     for (std::size_t instr_idx = 0; instr_idx < base.instrs.size(); ++instr_idx) {
         const int root = temp_source(static_cast<int>(instr_idx), num_inputs);
-        for (std::vector<int> &nodes : rooted_windows(root, base, num_inputs, users, max_nodes)) {
+        for (std::vector<int> &instructions : rooted_windows(root, base, num_inputs, users, max_instructions)) {
             if (run.done() || (patience != 0 && resynthesized >= patience)) return;
-            if (nodes.size() < kMinResynthesisMaxNodes || !seen_windows.insert(nodes).second) continue;
-            const Window window = make_window(std::move(nodes), base, num_inputs, users, program_outputs);
+            if (instructions.size() < kMinResynthesisMaxInstructions || !seen_windows.insert(instructions).second) {
+                continue;
+            }
+            const Window window = make_window(std::move(instructions), base, num_inputs, users, program_outputs);
             if (window.inputs.empty() || window.outputs.empty() || window.inputs.size() > kMaxWindowPorts ||
                 window.outputs.size() > kMaxWindowPorts) {
                 continue;
             }
             run.consider();
-            const std::size_t target_length = window.nodes.size() - 1;
+            const std::size_t target_length = window.instructions.size() - 1;
 
             const WindowFunction function = window_function(window, context.simulation);
             if (gate_lower_bound(function, context.options.lut3) > target_length) {

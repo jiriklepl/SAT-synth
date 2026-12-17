@@ -282,3 +282,9 @@ TEST_CASE("CLI parses max-materialized-examples, batching, seed, do-all, and dum
 TEST_CASE("usage text calls the count that --instructions overrides the Instruction budget") {
     REQUIRE(collapsed_usage().contains("--instructions arg Override the Dataset's Instruction budget"));
 }
+
+TEST_CASE("usage text counts the Instructions of a resynthesis Window") {
+    REQUIRE(collapsed_usage().contains(
+        "--post-process-resynthesis-maxnodes arg Most Instructions in a resynthesis Window (default: 5, or 4 with "
+        "--lut3)"));
+}

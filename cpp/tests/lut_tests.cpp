@@ -630,7 +630,7 @@ TEST_CASE("lookup-table resynthesis shortens a window and prunes by the halved l
     // The conjunction of four inputs as a chain of three gates is two tables.
     const Program chain{.instrs = {{kOpAnd, 1, 2}, {kOpAnd, 5, 3}, {kOpAnd, 6, 4}}, .outputs = {7}};
     LutGenerators shorten(4, truth_table(chain, 4));
-    shorten.options.resynthesis_maxnodes = 3;
+    shorten.options.resynthesis_max_instructions = 3;
     REQUIRE(shortest(shorten.run(PostProcessGenerator::Resynthesis, generate_resynthesis_candidates, chain)) == 2);
     REQUIRE(shorten.profile.post_processing_resynthesis_windows_sat == 1);
 

@@ -87,9 +87,9 @@ cxxopts::Options make_options() {
         return cxxopts::value<std::size_t>()->default_value(std::to_string(value));
     };
     const std::string default_score(post_process_score_metric_name(PostProcessScoreMetric::ProgramLength));
-    const std::string resynthesis_maxnodes_help =
-        std::format("Maximum local SAT resynthesis window size (default: {}, or {} with --lut3)",
-                    kDefaultResynthesisMaxNodes, kDefaultLutResynthesisMaxNodes);
+    const std::string resynthesis_window_help =
+        std::format("Most Instructions in a resynthesis Window (default: {}, or {} with --lut3)",
+                    kDefaultResynthesisMaxInstructions, kDefaultLutResynthesisMaxInstructions);
     const std::string solver_help =
         std::format("Solver to use: {}, {}, {}", kSolverZ3, kSolverSimpleTactic, kSolverCtxSimplifyTactic);
     // clang-format off
@@ -110,7 +110,7 @@ cxxopts::Options make_options() {
         ("post-process-beam-candidates", "Maximum candidates per generator and beam state; 0 means unlimited", count(defaults.post_process_beam_candidates))
         ("post-process-score", "Comma-separated post-processing score metrics; use ; for phases and -metric for descending", cxxopts::value<std::string>()->default_value(default_score))
         ("post-process-replace-patience", "Replacement candidates per instruction; 0 means unlimited", count(defaults.post_process_replace_patience))
-        ("post-process-resynthesis-maxnodes", resynthesis_maxnodes_help, cxxopts::value<int>())
+        ("post-process-resynthesis-maxnodes", resynthesis_window_help, cxxopts::value<int>())
         ("post-process-resynthesis-patience", "Maximum resynthesized windows per beam state; 0 means unlimited", count(defaults.post_process_resynthesis_patience))
         ("generator-timeout", "Maximum seconds spent in each post-process candidate generator; 0 means unlimited", cxxopts::value<double>()->default_value("0"))
         ("instructions", "Override the Dataset's Instruction budget", cxxopts::value<int>())
@@ -186,7 +186,7 @@ SolveOptions make_solve_options(const CliOptions &cli, const Logger &logger) {
                 .score_phases = cli.post_process_score_phases,
                 .random_seed = cli.seed,
                 .replace_patience = cli.post_process_replace_patience,
-                .resynthesis_maxnodes = cli.post_process_resynthesis_maxnodes,
+                .resynthesis_max_instructions = cli.post_process_resynthesis_maxnodes,
                 .resynthesis_patience = cli.post_process_resynthesis_patience,
                 .generator_timeout_seconds = cli.generator_timeout,
                 .logger = &logger,
@@ -332,9 +332,9 @@ CliOptions parse_args(int argc, char **argv) {
     options.post_process_replace_patience = count_option(parsed, "post-process-replace-patience");
     if (parsed.contains("post-process-resynthesis-maxnodes")) {
         options.post_process_resynthesis_maxnodes =
-            count_option(parsed, "post-process-resynthesis-maxnodes", kMinResynthesisMaxNodes);
+            count_option(parsed, "post-process-resynthesis-maxnodes", kMinResynthesisMaxInstructions);
     } else if (options.lut3) {
-        options.post_process_resynthesis_maxnodes = kDefaultLutResynthesisMaxNodes;
+        options.post_process_resynthesis_maxnodes = kDefaultLutResynthesisMaxInstructions;
     }
     options.post_process_resynthesis_patience = count_option(parsed, "post-process-resynthesis-patience");
     options.generator_timeout = parsed["generator-timeout"].as<double>();

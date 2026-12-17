@@ -34,17 +34,19 @@ CanonicalInstructionKey canonical_key(const Instruction &instr) {
     return {instr.s2, instr.s1, -1, op_rank(instr.op)};
 }
 
-std::set<int> reachable_nodes(const ProgramDag &dag, int num_inputs) {
+std::set<int> reachable_instructions(const ProgramDag &dag, int num_inputs) {
     std::set<int> reachable;
     std::vector<int> to_visit(dag.outputs.begin(), dag.outputs.end());
     while (!to_visit.empty()) {
         const int source = to_visit.back();
         to_visit.pop_back();
         if (source <= num_inputs) continue;
-        const auto node = dag.nodes.find(source);
-        if (node == dag.nodes.end()) throw std::runtime_error("program DAG reads an instruction that does not exist");
+        const auto entry = dag.instructions.find(source);
+        if (entry == dag.instructions.end())
+            throw std::runtime_error("program DAG reads an instruction that does not exist");
         if (!reachable.insert(source).second) continue;
-        for (const int operand : operands(node->second)) to_visit.push_back(operand);
+        for (const int operand : operands(entry->second))
+            to_visit.push_back(operand);
     }
     return reachable;
 }
@@ -69,26 +71,27 @@ ProgramDag fold_trivial_lookup_tables(const ProgramDag &dag, int num_inputs) {
         if (!literal.negated) return literal.source;
         const auto [entry, inserted] = complements.try_emplace(literal.source, next_key);
         if (inserted) {
-            result.nodes[next_key++] = normalize_lut({.op = kOpLut,
-                                                      .s1 = kSourceConstantOne,
-                                                      .s2 = kSourceConstantOne,
-                                                      .s3 = literal.source,
-                                                      .table = kLutTableNot});
+            result.instructions[next_key++] = normalize_lut({.op = kOpLut,
+                                                             .s1 = kSourceConstantOne,
+                                                             .s2 = kSourceConstantOne,
+                                                             .s3 = literal.source,
+                                                             .table = kLutTableNot});
         }
         return entry->second;
     };
     const auto resolve = [&](this auto &self, int source) -> Literal {
         if (source <= num_inputs) return {.source = source, .negated = false};
         if (const auto known = resolved.find(source); known != resolved.end()) return known->second;
-        const auto node = dag.nodes.find(source);
-        if (node == dag.nodes.end()) throw std::runtime_error("program DAG reads an instruction that does not exist");
+        const auto entry = dag.instructions.find(source);
+        if (entry == dag.instructions.end())
+            throw std::runtime_error("program DAG reads an instruction that does not exist");
         if (!visiting.insert(source).second) throw std::runtime_error("cycle in program DAG");
 
-        Instruction instr = node->second;
+        Instruction instr = entry->second;
         Literal literal{.source = source, .negated = false};
         if (instr.op != kOpLut) {
             for_each_operand(instr, [&](int &operand) { operand = as_source(self(operand)); });
-            result.nodes[source] = instr;
+            result.instructions[source] = instr;
         } else {
             int slot = 0;
             for_each_operand(instr, [&](int &operand) {
@@ -104,7 +107,7 @@ ProgramDag fold_trivial_lookup_tables(const ProgramDag &dag, int num_inputs) {
             } else if (arity == 1) {
                 literal = {.source = instr.s3, .negated = instr.table == kLutTableNot};
             } else {
-                result.nodes[source] = instr;
+                result.instructions[source] = instr;
             }
         }
         visiting.erase(source);
@@ -119,7 +122,7 @@ ProgramDag fold_trivial_lookup_tables(const ProgramDag &dag, int num_inputs) {
 
 // Repeatedly emits the smallest ready instruction, merging structural duplicates.
 Program order_dag(const ProgramDag &dag, int num_inputs) {
-    std::set<int> remaining = reachable_nodes(dag, num_inputs);
+    std::set<int> remaining = reachable_instructions(dag, num_inputs);
     std::map<int, int> remap;
     std::map<CanonicalInstructionKey, int> emitted_by_key;
     Program result;
@@ -131,9 +134,9 @@ Program order_dag(const ProgramDag &dag, int num_inputs) {
         std::optional<std::pair<CanonicalInstructionKey, int>> best;
         Instruction best_instr;
         for (const int source : remaining) {
-            const Instruction &node = dag.nodes.at(source);
-            if (!std::ranges::all_of(operands(node), is_ready)) continue;
-            Instruction instr = node;
+            const Instruction &original = dag.instructions.at(source);
+            if (!std::ranges::all_of(operands(original), is_ready)) continue;
+            Instruction instr = original;
             for_each_operand(instr, [&](int &operand) { operand = remapped(operand); });
             instr = canonical_instruction(instr);
             const std::pair candidate{canonical_key(instr), source};
@@ -166,7 +169,7 @@ Program order_dag(const ProgramDag &dag, int num_inputs) {
 // One canonicalization pass.
 Program canonicalize_dag_once(const ProgramDag &dag, int num_inputs) {
     const bool has_lookup_tables =
-        std::ranges::any_of(dag.nodes, [](const auto &node) { return node.second.op == kOpLut; });
+        std::ranges::any_of(dag.instructions, [](const auto &entry) { return entry.second.op == kOpLut; });
     return has_lookup_tables ? order_dag(fold_trivial_lookup_tables(dag, num_inputs), num_inputs)
                              : order_dag(dag, num_inputs);
 }
@@ -176,14 +179,15 @@ Program canonicalize_dag_once(const ProgramDag &dag, int num_inputs) {
 ProgramDag to_dag(const Program &program, int num_inputs) {
     ProgramDag dag;
     for (std::size_t idx = 0; idx < program.instrs.size(); ++idx) {
-        dag.nodes.emplace_hint(dag.nodes.end(), temp_source(static_cast<int>(idx), num_inputs), program.instrs[idx]);
+        dag.instructions.emplace_hint(dag.instructions.end(), temp_source(static_cast<int>(idx), num_inputs),
+                                      program.instrs[idx]);
     }
     dag.outputs = program.outputs;
     return dag;
 }
 
 int fresh_source(const ProgramDag &dag, int num_inputs) {
-    return dag.nodes.empty() ? temp_source(0, num_inputs) : dag.nodes.rbegin()->first + 1;
+    return dag.instructions.empty() ? temp_source(0, num_inputs) : dag.instructions.rbegin()->first + 1;
 }
 
 Program canonicalize_dag(const ProgramDag &dag, int num_inputs) {

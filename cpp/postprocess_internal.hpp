@@ -20,7 +20,7 @@
 // A program under edit: instructions keyed by source index. Keys need not be dense and an instruction may read a
 // source with a larger key, as long as the graph stays acyclic. Unreachable instructions are simply ignored.
 struct ProgramDag {
-    std::map<int, Instruction> nodes;
+    std::map<int, Instruction> instructions;
     std::vector<int> outputs;
 };
 

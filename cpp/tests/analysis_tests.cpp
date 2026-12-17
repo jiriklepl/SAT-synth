@@ -115,13 +115,13 @@ TEST_CASE("transitive fanout marks exactly the dependent sources") {
     REQUIRE(transitive_fanout(program, 3, 7) == std::vector<bool>{false, false, false, false, false, false, false, true});
 }
 
-TEST_CASE("node value entropy pools all instruction values") {
+TEST_CASE("instruction value entropy pools all instruction values") {
     const Program program{{Instruction{kOpAnd, 1, 2}, Instruction{kOpXor, 3, 1}}, {4}};
     const std::vector<Example> examples = truth_table(program, 2);
     // AND is true on one row and XOR(AND, I0) on one row: 2 of 8 pooled values are true.
     const double expected = -(0.25 * std::log2(0.25) + 0.75 * std::log2(0.75));
-    REQUIRE(std::abs(node_value_entropy(program, pack_examples(examples, 2, 1)) - expected) < 1e-12);
-    REQUIRE(node_value_entropy(Program{{}, {1}}, pack_examples(examples, 2, 1)) == 0.0);
+    REQUIRE(std::abs(instruction_value_entropy(program, pack_examples(examples, 2, 1)) - expected) < 1e-12);
+    REQUIRE(instruction_value_entropy(Program{{}, {1}}, pack_examples(examples, 2, 1)) == 0.0);
 }
 
 TEST_CASE("observability mask of a masked operand excludes the masking rows") {

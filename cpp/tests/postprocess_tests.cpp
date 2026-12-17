@@ -405,7 +405,7 @@ TEST_CASE("post-process tie-breaking picks the earliest matching source") {
     require_equivalent(simplified, examples, 2, 1);
 }
 
-TEST_CASE("post-process local SAT resynthesis reduces a two-node window") {
+TEST_CASE("post-process local SAT resynthesis reduces a window of two instructions") {
     std::vector<Example> examples = {
         make_example("000", "0"), make_example("001", "1"), make_example("010", "0"),
         make_example("011", "1"),    make_example("101", "1"),  make_example("110", "1"),
@@ -413,7 +413,7 @@ TEST_CASE("post-process local SAT resynthesis reduces a two-node window") {
     };
     const Program program{{Instruction{kOpAnd, 1, 2}, Instruction{kOpOr, 4, 3}}, {5}};
     PostProcessOptions options = enabled_options();
-    options.resynthesis_maxnodes = 2;
+    options.resynthesis_max_instructions = 2;
     options.resynthesis_patience = 1;
     const Program simplified = post_process_program(program, examples, 3, 1, options);
     REQUIRE(simplified.instrs.size() == 1);
@@ -444,7 +444,7 @@ TEST_CASE("post-process single-use bypass can remove an equivalent user") {
     require_equivalent(simplified, examples, 2, 1);
 }
 
-TEST_CASE("post-process existing regroup can reuse an existing inner node") {
+TEST_CASE("post-process existing regroup can reuse an existing inner instruction") {
     std::vector<Example> examples = all_examples(
         3, [](const std::vector<int> &inputs) { return (inputs[0] != 0) || (inputs[1] != 0) || (inputs[2] != 0); });
     const Program program{
@@ -547,7 +547,7 @@ TEST_CASE("post-process local SAT resynthesis preserves multiple outputs") {
     };
     const Program program{{Instruction{kOpAnd, 1, 2}, Instruction{kOpOr, 4, 3}}, {4, 5}};
     PostProcessOptions options = enabled_options();
-    options.resynthesis_maxnodes = 2;
+    options.resynthesis_max_instructions = 2;
     options.resynthesis_patience = 0;
     const Program simplified = post_process_program(program, examples, 3, 2, options);
     require_equivalent(simplified, examples, 3, 2);
@@ -561,7 +561,7 @@ TEST_CASE("post-process local SAT resynthesis remains correct with don't-care ou
     };
     const Program program{{Instruction{kOpAnd, 1, 2}, Instruction{kOpOr, 4, 3}}, {5}};
     PostProcessOptions options = enabled_options();
-    options.resynthesis_maxnodes = 2;
+    options.resynthesis_max_instructions = 2;
     options.resynthesis_patience = 1;
     options.generator_timeout_seconds = 0.001;
     const Program simplified = post_process_program(program, examples, 3, 1, options);
@@ -583,7 +583,7 @@ TEST_CASE("post-process local SAT resynthesis keeps later users source-valid") {
         {7},
     };
     PostProcessOptions options = enabled_options();
-    options.resynthesis_maxnodes = 2;
+    options.resynthesis_max_instructions = 2;
     options.resynthesis_patience = 0;
     const Program simplified = post_process_program(program, examples, 4, 1, options);
     require_equivalent(simplified, examples, 4, 1);
@@ -601,7 +601,7 @@ TEST_CASE("post-process local SAT resynthesis materializes fresh temps before su
         {8},
     };
     PostProcessOptions options = enabled_options();
-    options.resynthesis_maxnodes = 3;
+    options.resynthesis_max_instructions = 3;
     options.resynthesis_patience = 0;
     const Program simplified = post_process_program(program, examples, 4, 1, options);
     REQUIRE(simplified.instrs.size() <= 3);
@@ -619,7 +619,7 @@ TEST_CASE("post-process local SAT resynthesis preserves mixed window outputs") {
         {6, 8},
     };
     PostProcessOptions options = enabled_options();
-    options.resynthesis_maxnodes = 2;
+    options.resynthesis_max_instructions = 2;
     options.resynthesis_patience = 0;
     const Program simplified = post_process_program(program, examples, 4, 2, options);
     REQUIRE(simplified.instrs.size() <= 3);
@@ -635,7 +635,7 @@ TEST_CASE("post-process local SAT resynthesis handles more than one mask word") 
         {11},
     };
     PostProcessOptions options = enabled_options();
-    options.resynthesis_maxnodes = 3;
+    options.resynthesis_max_instructions = 3;
     options.resynthesis_patience = 0;
     const Program simplified = post_process_program(program, examples, 7, 1, options);
     REQUIRE(simplified.instrs.size() <= 3);
@@ -650,7 +650,7 @@ TEST_CASE("post-process local SAT resynthesis updates profile counters") {
     };
     const Program program{{Instruction{kOpAnd, 1, 2}, Instruction{kOpOr, 4, 3}}, {5}};
     PostProcessOptions options = enabled_options();
-    options.resynthesis_maxnodes = 2;
+    options.resynthesis_max_instructions = 2;
     options.resynthesis_patience = 1;
     ProfileData profile;
     const Program simplified = post_process_program(program, examples, 3, 1, options, &profile);
@@ -671,9 +671,9 @@ TEST_CASE("post-process local SAT resynthesis updates profile counters") {
 TEST_CASE("canonicalization accepts DAGs with sparse keys and forward references") {
     // XOR(a, b) keyed out of order: 9 reads 20, which reads the inputs.
     ProgramDag dag;
-    dag.nodes[9] = Instruction{kOpXor, 20, 2};
-    dag.nodes[20] = Instruction{kOpAnd, 2, 1};
-    dag.nodes[7] = Instruction{kOpOr, 1, 2};  // unreachable
+    dag.instructions[9] = Instruction{kOpXor, 20, 2};
+    dag.instructions[20] = Instruction{kOpAnd, 2, 1};
+    dag.instructions[7] = Instruction{kOpOr, 1, 2};  // unreachable
     dag.outputs = {9};
     const Program canonical = canonicalize_dag(dag, 2);
     REQUIRE(canonical.instrs.size() == 2);
@@ -685,13 +685,13 @@ TEST_CASE("canonicalization accepts DAGs with sparse keys and forward references
     REQUIRE(fresh_source(dag, 2) == 21);
 
     ProgramDag cyclic;
-    cyclic.nodes[3] = Instruction{kOpAnd, 1, 4};
-    cyclic.nodes[4] = Instruction{kOpAnd, 1, 3};
+    cyclic.instructions[3] = Instruction{kOpAnd, 1, 4};
+    cyclic.instructions[4] = Instruction{kOpAnd, 1, 3};
     cyclic.outputs = {4};
     REQUIRE_THROWS_AS(canonicalize_dag(cyclic, 2), std::runtime_error);
 
     ProgramDag dangling;
-    dangling.nodes[3] = Instruction{kOpAnd, 1, 5};
+    dangling.instructions[3] = Instruction{kOpAnd, 1, 5};
     dangling.outputs = {3};
     REQUIRE_THROWS_AS(canonicalize_dag(dangling, 2), std::runtime_error);
 }
@@ -776,7 +776,7 @@ TEST_CASE("resynthesis generator exploits observability don't-cares of single-ou
     GeneratorHarness harness(3, 1);
     harness.examples = all_examples(
         3, [](const std::vector<int> &inputs) { return inputs[0] != 0 && inputs[1] != 0 && inputs[2] != 0; });
-    harness.options.resynthesis_maxnodes = 3;
+    harness.options.resynthesis_max_instructions = 3;
     harness.options.resynthesis_patience = 0;
     const std::vector<Program> candidates =
         harness.run(PostProcessGenerator::Resynthesis, generate_resynthesis_candidates, program);
@@ -793,7 +793,7 @@ TEST_CASE("resynthesis generator exploits input patterns that never occur") {
         make_example("110", "1"),
         make_example("111", "1"),
     };
-    harness.options.resynthesis_maxnodes = 2;
+    harness.options.resynthesis_max_instructions = 2;
     const std::vector<Program> candidates =
         harness.run(PostProcessGenerator::Resynthesis, generate_resynthesis_candidates, program);
     REQUIRE(shortest_length(candidates) == 1);
@@ -806,7 +806,7 @@ TEST_CASE("resynthesis generator prunes windows by the gate-count lower bound wi
     GeneratorHarness harness(3, 1);
     harness.examples = all_examples(
         3, [](const std::vector<int> &inputs) { return inputs[0] != 0 && inputs[1] != 0 && inputs[2] != 0; });
-    harness.options.resynthesis_maxnodes = 2;
+    harness.options.resynthesis_max_instructions = 2;
     REQUIRE(harness.run(PostProcessGenerator::Resynthesis, generate_resynthesis_candidates, program).empty());
     REQUIRE(harness.profile.generator(PostProcessGenerator::Resynthesis).considered == 1);
     REQUIRE(harness.profile.post_processing_resynthesis_windows_pruned == 1);
@@ -819,7 +819,7 @@ TEST_CASE("resynthesis generator caches window functions across base programs") 
     GeneratorHarness harness(2, 1);
     harness.examples =
         all_examples(2, [](const std::vector<int> &inputs) { return (inputs[0] != 0) == (inputs[1] != 0); });
-    harness.options.resynthesis_maxnodes = 2;
+    harness.options.resynthesis_max_instructions = 2;
     REQUIRE(harness.run(PostProcessGenerator::Resynthesis, generate_resynthesis_candidates, program).empty());
     REQUIRE(harness.profile.post_processing_resynthesis_windows_pruned == 0);
     REQUIRE(harness.profile.post_processing_resynthesis_windows_cached == 0);

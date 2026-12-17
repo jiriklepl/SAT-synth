@@ -40,7 +40,7 @@ int independent_instruction_pairs(const Program &program, int num_inputs);
 // --- Simulation-based analyses ---------------------------------------------------------------------------------
 
 // Shannon entropy (in bits) of the pooled distribution of all instruction values over all examples.
-double node_value_entropy(const Program &program, const PackedExamples &packed);
+double instruction_value_entropy(const Program &program, const PackedExamples &packed);
 
 // Examples on which complementing `source` flips at least one cared-for output, i.e. the complement of the source's
 // observability don't-care set. `values` must be `evaluate_all_sources(program, ...)` on `packed`. If the program is

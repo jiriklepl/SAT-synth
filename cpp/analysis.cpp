@@ -125,7 +125,7 @@ int independent_instruction_pairs(const Program &program, int num_inputs) {
     return independent;
 }
 
-double node_value_entropy(const Program &program, const PackedExamples &packed) {
+double instruction_value_entropy(const Program &program, const PackedExamples &packed) {
     const std::size_t sample_count = program.instrs.size() * static_cast<std::size_t>(packed.width);
     if (sample_count == 0) return 0.0;
 

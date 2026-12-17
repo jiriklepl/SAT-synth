@@ -181,7 +181,7 @@ ProgramScore score_program(const Program &program, int num_inputs, const PackedE
         case PostProcessScoreMetric::IndependentPairs:
             return scalar(static_cast<double>(independent_instruction_pairs(program, num_inputs)));
         case PostProcessScoreMetric::Entropy:
-            return scalar(node_value_entropy(program, packed));
+            return scalar(instruction_value_entropy(program, packed));
         case PostProcessScoreMetric::Random:
             return scalar(deterministic_random_score(program, random_seed));
         }

@@ -49,7 +49,7 @@ struct CliOptions {
     std::size_t post_process_beam_candidates = 0;
     std::vector<PostProcessScorePhase> post_process_score_phases = default_post_process_score_phases();
     std::size_t post_process_replace_patience = kDefaultReplacePatience;
-    std::size_t post_process_resynthesis_maxnodes = kDefaultResynthesisMaxNodes;
+    std::size_t post_process_resynthesis_maxnodes = kDefaultResynthesisMaxInstructions;
     std::size_t post_process_resynthesis_patience = kDefaultResynthesisPatience;
     double generator_timeout = 0.0;
     bool help = false;

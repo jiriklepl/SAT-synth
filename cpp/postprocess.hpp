@@ -53,11 +53,11 @@ constexpr std::size_t kDefaultPlateauRounds = 32;
 constexpr std::size_t kDefaultReplacePatience = 50;
 constexpr std::size_t kDefaultResynthesisPatience = 1;
 // The smallest window that can lose an instruction.
-constexpr std::size_t kMinResynthesisMaxNodes = 2;
-constexpr std::size_t kDefaultResynthesisMaxNodes = 5;
+constexpr std::size_t kMinResynthesisMaxInstructions = 2;
+constexpr std::size_t kDefaultResynthesisMaxInstructions = 5;
 // A window of lookup tables has more inputs and many more implementations than a window of as many gates, and
 // deciding it costs about as much as deciding a window of gates with one instruction more.
-constexpr std::size_t kDefaultLutResynthesisMaxNodes = 4;
+constexpr std::size_t kDefaultLutResynthesisMaxInstructions = 4;
 
 struct PostProcessOptions {
     bool enabled = false;
@@ -69,7 +69,7 @@ struct PostProcessOptions {
     std::vector<PostProcessScorePhase> score_phases = default_post_process_score_phases();
     unsigned random_seed = 0;
     std::size_t replace_patience = kDefaultReplacePatience;  // 0 means unlimited
-    std::size_t resynthesis_maxnodes = kDefaultResynthesisMaxNodes;
+    std::size_t resynthesis_max_instructions = kDefaultResynthesisMaxInstructions;
     std::size_t resynthesis_patience = kDefaultResynthesisPatience;  // 0 means unlimited
     double generator_timeout_seconds = 0.0;
     // Rewrite the program as three-input lookup tables and search among those (see `to_lut_program`).

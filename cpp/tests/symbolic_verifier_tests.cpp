@@ -275,7 +275,7 @@ TEST_CASE("local window SAT resynthesis refines against symbolic counterexamples
     SymbolicVerifier verifier(symbolic.quantified);
     PostProcessOptions pp_opts;
     pp_opts.enabled = true;
-    pp_opts.resynthesis_maxnodes = 4;
+    pp_opts.resynthesis_max_instructions = 4;
     pp_opts.verifier = &verifier;
 
     const Program simplified =

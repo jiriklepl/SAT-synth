@@ -144,7 +144,7 @@ void generate_lookup_table_replacements(GeneratorContext &context, GeneratorRun 
                 alternative, [](int source) { return source != kSourceConstantOne; }));
             if (lut_arity(*table) != offered) continue;
             ProgramDag candidate = base_dag;
-            candidate.nodes[target] = *table;
+            candidate.instructions[target] = *table;
             run.submit(candidate);
             ++materialized;
         }
@@ -174,7 +174,7 @@ void generate_substitution_candidates(GeneratorContext &context, GeneratorRun &r
                 continue;
             }
             ProgramDag candidate = base_dag;
-            for (auto &[source, instr] : candidate.nodes) {
+            for (auto &[source, instr] : candidate.instructions) {
                 for_each_operand(instr, [&](int &operand) {
                     if (operand == target) operand = replacement;
                 });
@@ -254,7 +254,7 @@ void generate_replacement_candidates(GeneratorContext &context, GeneratorRun &ru
                 continue;
             }
             ProgramDag candidate = base_dag;
-            candidate.nodes[target] = alternative;
+            candidate.instructions[target] = alternative;
             run.submit(candidate);
             ++materialized;
         }
