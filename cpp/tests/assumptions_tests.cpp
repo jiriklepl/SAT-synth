@@ -55,9 +55,11 @@ TEST_CASE("assumption parser rejects malformed assumptions") {
     REQUIRE_THROWS(parse_text("T0: XOR(I0)\n", shape));
 }
 
-TEST_CASE("assumption parser names an instruction index out of range") {
+TEST_CASE("assumption parser names the kind of index it rejects") {
     const ProgramShape shape{2, 1, 1};
     REQUIRE(parse_error("T9: XOR(I0, I1)\n", shape) == "Instruction index out of range in assumption: T9");
+    REQUIRE(parse_error("Tx: XOR(I0, I1)\n", shape) == "Invalid instruction index in assumption: Tx");
+    REQUIRE(parse_error("OUTx: T0\n", shape) == "Invalid output index in assumption: OUTx");
 }
 
 TEST_CASE("assumption constraints can make a candidate SAT or UNSAT") {

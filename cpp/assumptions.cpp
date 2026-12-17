@@ -19,10 +19,11 @@ namespace {
 constexpr std::string_view kInstructionPrefix = "T";
 constexpr std::string_view kOutputPrefix = "OUT";
 
-// The index that follows `prefix` in the left-hand side `lhs` of an assumption, `T3` or `OUT0`.
-int parse_index(std::string_view prefix, std::string_view lhs) {
+// The index that follows `prefix` in the left-hand side `lhs` of an assumption, `T3` or `OUT0`; `kind` names the
+// index in the error message.
+int parse_index(std::string_view prefix, std::string_view kind, std::string_view lhs) {
     if (const std::optional<int> value = parse_int(lhs.substr(prefix.size()))) return *value;
-    throw std::runtime_error(std::format("Invalid {} index in assumption: {}", prefix, lhs));
+    throw std::runtime_error(std::format("Invalid {} index in assumption: {}", kind, lhs));
 }
 
 std::pair<std::string_view, std::string_view> split_once(std::string_view line, char delimiter,
@@ -36,7 +37,7 @@ std::pair<std::string_view, std::string_view> split_once(std::string_view line, 
 
 InstructionAssumption parse_instruction_assumption(std::string_view lhs, std::string_view rhs,
                                                    const ProgramShape &shape) {
-    const int instr_idx = parse_index(kInstructionPrefix, lhs);
+    const int instr_idx = parse_index(kInstructionPrefix, "instruction", lhs);
     if (instr_idx < 0 || instr_idx >= shape.program_length) {
         throw std::runtime_error(std::format("Instruction index out of range in assumption: {}", lhs));
     }
@@ -53,7 +54,7 @@ InstructionAssumption parse_instruction_assumption(std::string_view lhs, std::st
 }
 
 OutputAssumption parse_output(std::string_view lhs, std::string_view rhs, const ProgramShape &shape) {
-    const int out_idx = parse_index(kOutputPrefix, lhs);
+    const int out_idx = parse_index(kOutputPrefix, "output", lhs);
     if (out_idx < 0 || out_idx >= shape.num_outputs) {
         throw std::runtime_error(std::format("Output index out of range in assumption: {}", lhs));
     }
