@@ -38,7 +38,7 @@ def parse_sizes(text):
 def solve(command, cnf, timeout, found):
     """Run the solver on one CNF; returns (verdict, wall seconds, path of the captured output).
 
-    `found` is set once a run of this size has a model; runs that have not started by then are skipped."""
+    `found` is set once a run of this length has a model; runs that have not started by then are skipped."""
     out = Path(f"{cnf}.out")
     if found.is_set():
         return "SKIPPED", 0.0, out

@@ -35,7 +35,7 @@ constexpr std::size_t kExportMaxMaterializedExamples = std::size_t{1} << 22U;
 constexpr std::size_t kDefaultBasisSize = 64;
 
 struct Dataset {
-    // Complete truth table when `fully_materialized`; otherwise a seed basis of valid examples.
+    // Every example when `fully_materialized`; otherwise a seed basis of valid examples.
     std::vector<Example> examples;
     int num_inputs = 0;
     int num_outputs = 0;

@@ -1,6 +1,6 @@
-# Lower bounds on program size
+# Lower bounds on program length
 
-`sat_synth_cpp` finds small programs. This directory asks the opposite question: is a program it found the smallest one? It holds a separate CNF encoder built for refuting sizes, a driver that runs a SAT solver on it, and the results obtained for `gol` in December 2026.
+`sat_synth_cpp` finds small programs. This directory asks the opposite question: is a program it found the shortest one? It holds a separate CNF encoder built for refuting lengths, a driver that runs a SAT solver on it, and the results obtained for `gol` in December 2026.
 
 ## Results
 
@@ -15,7 +15,7 @@
 
 `gol` and `life-compressed` are the same partial function: seven inputs, 96 Examples, and identical Examples in their `--dump-dataset` output. The best known programs are in [`results/`](results/): [`gol-gates-14.txt`](results/gol-gates-14.txt), [`gol-lut3-6.txt`](results/gol-lut3-6.txt) and [`gol-alive0-gates-13.txt`](results/gol-alive0-gates-13.txt). Gates are AND, OR and XOR over two of {constant 1, inputs, earlier instructions}, so a NOT costs a gate. A LUT3 is any function of three sources, so constants and complements are free.
 
-"Proven" here means that a SAT solver answered UNSAT for every smaller size. There is no proof object, so the claim rests on three things:
+"Proven" here means that a SAT solver answered UNSAT for every shorter length. There is no proof object, so the claim rests on three things:
 
 1. **The encoder writes the problem it claims to write.** It finds the same minimum as `sat_synth_cpp` without symmetry breaking on 40 random four-input partial functions with gates (minima of 1 to 7 gates) and 40 with tables (1 to 3 tables, so a light test), it reproduces the known minima of `gol2`, and every model it produces is decoded and checked on the Examples.
 2. **The arguments on this page hold**: each extra constraint is satisfied by some Program of minimum Length, and the restriction lemma is correct. The lemma also held on all 37 of those random functions to which it applies.
@@ -55,7 +55,7 @@ The second group picks one representative among equivalent Programs of minimum L
 
 The normal form does not depend on the order (padding uses inputs only), so the two can be imposed together.
 
-`count` is an implied cardinality constraint on operand slots. It is off by default because it helped at some sizes and hurt at others. `--rows K` keeps a random sample of the Examples; a refutation on a sample is still a refutation, but samples small enough to be faster were satisfiable.
+`count` is an implied cardinality constraint on operand slots. It is off by default because it helped at some lengths and hurt at others. `--rows K` keeps a random sample of the Examples; a refutation on a sample is still a refutation, but samples small enough to be faster were satisfiable.
 
 ### Restriction lemma (gates)
 
@@ -81,10 +81,10 @@ g++ -O2 -std=c++20 z3sat.cpp -o z3sat -lz3            # or any solver, see below
 mkdir -p work
 ../build/release/sat_synth_cpp --dataset gol --dump-dataset > work/gol.json
 
-# 6 LUT3 are minimal: sizes 1-5, size 5 split into 35 cubes
+# 6 LUT3 are minimal: lengths 1-5, length 5 split into 35 cubes
 python3 refute.py work/gol.json --lut3 --sizes 1-5 --cube-from 5 --solver ./z3sat --jobs 10 --out results/gol-lut3.z3.tsv
 
-# [sum = 3] needs 9 gates: input 6 (alive) fixed to 0, sizes 7 and 8 split into 63 cubes
+# [sum = 3] needs 9 gates: input 6 (alive) fixed to 0, lengths 7 and 8 split into 63 cubes
 python3 refute.py work/gol.json --fix 6=0 --sizes 1-8 --cube-from 7 --solver ./z3sat --jobs 10 --out results/gol-alive0-gates.z3.tsv
 
 # the encoder against sat_synth_cpp on random functions
@@ -98,11 +98,11 @@ python3 validate.py ../build/release/sat_synth_cpp --lut3
 
 ## Measurements
 
-All times are solver seconds summed over the runs of one size, on one core each (12-core machine, 10 runs at a time).
+All times are solver seconds summed over the runs of one length, on one core each (12-core machine, 10 runs at a time).
 
 **`gol`, LUT3, z3** ([`results/gol-lut3.z3.tsv`](results/gol-lut3.z3.tsv))
 
-| Size | Runs | Verdict | Sum (s) | Longest run (s) |
+| Length | Runs | Verdict | Sum (s) | Longest run (s) |
 |---|---|---|---|---|
 | 1 | 1 | UNSAT | 0.0 | 0.0 |
 | 2 | 1 | UNSAT | 0.0 | 0.0 |
@@ -112,7 +112,7 @@ All times are solver seconds summed over the runs of one size, on one core each 
 
 **`gol`, LUT3, CryptoMiniSat** ([`results/gol-lut3.cryptominisat.tsv`](results/gol-lut3.cryptominisat.tsv))
 
-| Size | Runs | Verdict | Sum (s) | Longest run (s) |
+| Length | Runs | Verdict | Sum (s) | Longest run (s) |
 |---|---|---|---|---|
 | 1 | 1 | UNSAT | 0.0 | 0.0 |
 | 2 | 1 | UNSAT | 0.0 | 0.0 |
@@ -122,7 +122,7 @@ All times are solver seconds summed over the runs of one size, on one core each 
 
 **`[sum = 3]` (`gol` with `--fix 6=0`), gates, z3** ([`results/gol-alive0-gates.z3.tsv`](results/gol-alive0-gates.z3.tsv))
 
-| Size | Runs | Verdict | Sum (s) | Longest run (s) |
+| Length | Runs | Verdict | Sum (s) | Longest run (s) |
 |---|---|---|---|---|
 | 1 | 1 | UNSAT | 0.0 | 0.0 |
 | 2 | 1 | UNSAT | 0.0 | 0.0 |
@@ -135,7 +135,7 @@ All times are solver seconds summed over the runs of one size, on one core each 
 
 **`gol` directly, gates, z3** ([`results/gol-gates.z3.tsv`](results/gol-gates.z3.tsv))
 
-| Size | Runs | Verdict | Sum (s) | Longest run (s) |
+| Length | Runs | Verdict | Sum (s) | Longest run (s) |
 |---|---|---|---|---|
 | 1 | 1 | UNSAT | 0.0 | 0.0 |
 | 2 | 1 | UNSAT | 0.0 | 0.0 |
@@ -146,7 +146,7 @@ All times are solver seconds summed over the runs of one size, on one core each 
 
 **`gol` with `--fix 6=0 --fix 5=0`, gates, z3** ([`results/gol-alive0-right1-gates.z3.tsv`](results/gol-alive0-right1-gates.z3.tsv))
 
-| Size | Runs | Verdict | Sum (s) | Longest run (s) |
+| Length | Runs | Verdict | Sum (s) | Longest run (s) |
 |---|---|---|---|---|
 | 1 | 1 | UNSAT | 0.0 | 0.0 |
 | 2 | 1 | UNSAT | 0.0 | 0.0 |
@@ -157,7 +157,7 @@ All times are solver seconds summed over the runs of one size, on one core each 
 
 **`gol2`, gates, z3** ([`results/gol2-gates.z3.tsv`](results/gol2-gates.z3.tsv))
 
-| Size | Runs | Verdict | Sum (s) | Longest run (s) |
+| Length | Runs | Verdict | Sum (s) | Longest run (s) |
 |---|---|---|---|---|
 | 1 | 1 | UNSAT | 0.0 | 0.0 |
 | 2 | 1 | UNSAT | 0.0 | 0.0 |
@@ -170,7 +170,7 @@ All times are solver seconds summed over the runs of one size, on one core each 
 
 **`gol2`, LUT3, z3** ([`results/gol2-lut3.z3.tsv`](results/gol2-lut3.z3.tsv))
 
-| Size | Runs | Verdict | Sum (s) | Longest run (s) |
+| Length | Runs | Verdict | Sum (s) | Longest run (s) |
 |---|---|---|---|---|
 | 1 | 1 | UNSAT | 0.0 | 0.0 |
 | 2 | 1 | UNSAT | 0.0 | 0.0 |
@@ -184,6 +184,6 @@ The timings in the first three items are single earlier runs on the unsplit inst
 - **Dropping or adding constraints.** 7 gates for `[sum = 3]`, one z3 run each: all constraints 385 s, without `distinct2` 513 s, without `distinct` and `distinct2` 303 s, without `reapply` 483 s, only `used` and `order` 401 s. With `count`: 6 gates 13 s instead of 38 s, but 7 gates for `gol2` more than 300 s instead of 225 s.
 - **Another solver.** CryptoMiniSat took 737 s on the same 7-gate instance.
 - **Fewer Examples.** 32 of the 48 Examples: 404 s with one sample, satisfiable with another; 24 and 16 Examples were satisfiable.
-- **`gol1` and `gol2`.** Their minima (6 and 8) show that 14 is the least number of gates among Programs that compute exactly the two intermediate signals of that decomposition. They say nothing about other Programs, and [`results/gol-gates-14.txt`](results/gol-gates-14.txt) is one: it never computes the carry of the low bits. `gol2` is `gol` with inputs substituted (left-low = right-low = carry, center-low = 0), which with the lemma gives `C(gol) ≥ 8 + 1`, weaker than the bound above.
+- **`gol1` and `gol2`.** Their minima (6 and 8) show that 14 is the least number of gates among Programs that compute exactly the two intermediate outputs of that decomposition. They say nothing about other Programs, and [`results/gol-gates-14.txt`](results/gol-gates-14.txt) is one: it never computes the carry of the low bits. `gol2` is `gol` with inputs substituted (left-low = right-low = carry, center-low = 0), which with the lemma gives `C(gol) ≥ 8 + 1`, weaker than the bound above.
 - **Fixing a second input.** `gol` with `alive = 0` and the high bit of `right` fixed to 0 keeps a 12-gate Program from the 14-gate one, so a refutation of 11 gates for it would have settled 14 for `gol`. Its minimum is 6 gates ([`results/gol-alive0-right1-gates.z3.txt`](results/gol-alive0-right1-gates.z3.txt)), so this route gives only `C(gol) ≥ 6 + 2`.
-- **`sat_synth_cpp` itself.** On `gol` with `--do-all --no-shuffle`, it refuted 6 gates in 17 s and 4 LUT3 in 107 s with `--force-ordered --force-useful`, which was the fastest of the four flag combinations at both sizes (without flags: 40 s and 181 s). With both flags it gave no verdict for 5 LUT3 in 10 hours, nor for 8, 9 or 10 gates in 25 minutes each. The 5-LUT3 refutation above took 43 minutes of solver time.
+- **`sat_synth_cpp` itself.** On `gol` with `--do-all --no-shuffle`, it refuted 6 gates in 17 s and 4 LUT3 in 107 s with `--force-ordered --force-useful`, which was the fastest of the four flag combinations at both lengths (without flags: 40 s and 181 s). With both flags it gave no verdict for 5 LUT3 in 10 hours, nor for 8, 9 or 10 gates in 25 minutes each. The 5-LUT3 refutation above took 43 minutes of solver time.

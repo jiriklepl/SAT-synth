@@ -121,7 +121,7 @@ A Dataset JSON file either lists explicit `examples` or gives a Quantified speci
   - `bits(value, width)`: Emit `width` LSB-first bits `((value >> i) & 1) != 0` for `i in 0 .. width - 1`.
   - `state_bits(tuple_var, width)`: For each element `s` in `tuple_var`, emit `bits(s, width)`.
 
-When the total domain size exceeds `--max-materialized-examples` (default `65536` for solving), `sat_synth_cpp` avoids unrolling the truth table into RAM and automatically switches to symbolic QF_BV CEGIS (`SymbolicVerifier`).
+When the total domain size exceeds `--max-materialized-examples` (default `65536` for solving), `sat_synth_cpp` avoids unrolling all examples into RAM and automatically switches to symbolic QF_BV CEGIS (`SymbolicVerifier`).
 
 ## Layout
 
