@@ -52,3 +52,7 @@ python3 build_assumptions.py --dataset life-compressed --output /tmp/life-compre
 
 `build_assumptions.py` emits a complete program in the `--assume` file format accepted by `sat_synth_cpp`. A complete assumed program is checked against the dataset directly, without a solver query, so this is also the way to verify or post-process a program you already have.
 The default `circuit` strategy uses generated gate networks for supported cellular automata datasets and falls back to exact DNF for other datasets. Use `--strategy dnf` to force the truth-table construction. If the header reports `required-instructions`, pass that value with `--instructions` when it differs from the dataset default.
+
+## Lower Bounds (`minimality/`)
+
+[`minimality/`](minimality/) holds a separate CNF encoder for the opposite question, whether a program is the smallest one, and the results for `gol`: 6 LUT3 are minimal, and at least 10 gates are needed against the 14 known. See [`minimality/README.md`](minimality/README.md).

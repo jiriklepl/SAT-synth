@@ -1,0 +1,8 @@
+# 6 instructions, correct on all 24 care rows
+T0: AND(I0, I2)
+T1: XOR(I0, I2)
+T2: XOR(I1, I3)
+T3: XOR(I4, T1)
+T4: XOR(T0, T2)
+T5: AND(T3, T4)
+OUT0: T5

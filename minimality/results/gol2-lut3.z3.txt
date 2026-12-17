@@ -1,0 +1,6 @@
+# 4 instructions, correct on all 32 care rows
+T0: LUT3(0xa6, I0, I1, I2)
+T1: LUT3(0xda, I0, I2, I3)
+T2: LUT3(0xe6, I1, I4, T1)
+T3: LUT3(0x24, T0, T1, T2)
+OUT0: T3

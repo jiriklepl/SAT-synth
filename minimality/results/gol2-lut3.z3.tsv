@@ -1,0 +1,8 @@
+# dataset=gol2.json fix=- lut3=True cube_from=None cube_gates=0 solver=z3sat
+# inputs=5 care_rows=32 sym=const,distinct,distinct2,inputs,normal,order,reapply,used
+size	cube	verdict	seconds	label
+1	-	UNSAT	0.02	
+2	-	UNSAT	0.02	
+3	-	UNSAT	0.10	
+4	-	SAT	0.07	
+# circuit with 4 instructions found

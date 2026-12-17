@@ -1,0 +1,43 @@
+# dataset=gol.json fix=- lut3=True cube_from=5 cube_gates=0 solver=cmsat
+# inputs=7 care_rows=96 sym=const,distinct,distinct2,inputs,normal,order,reapply,used
+size	cube	verdict	seconds	label
+1	-	UNSAT	0.00	
+2	-	UNSAT	0.01	
+3	-	UNSAT	0.09	
+4	-	UNSAT	24.45	
+5	0	UNSAT	144.01	s0_1_2_3
+5	1	UNSAT	148.12	s0_1_2_4
+5	2	UNSAT	166.77	s0_1_2_5
+5	3	UNSAT	166.94	s0_1_2_6
+5	4	UNSAT	78.13	s0_1_2_7
+5	5	UNSAT	171.61	s0_1_3_4
+5	6	UNSAT	190.57	s0_1_3_5
+5	7	UNSAT	123.20	s0_1_3_6
+5	8	UNSAT	84.98	s0_1_3_7
+5	9	UNSAT	164.78	s0_1_4_5
+5	10	UNSAT	105.78	s0_1_4_6
+5	11	UNSAT	62.64	s0_1_4_7
+5	12	UNSAT	134.85	s0_1_5_6
+5	13	UNSAT	119.87	s0_1_5_7
+5	14	UNSAT	63.45	s0_1_6_7
+5	15	UNSAT	120.32	s0_2_3_4
+5	16	UNSAT	153.83	s0_2_3_5
+5	17	UNSAT	116.41	s0_2_3_6
+5	18	UNSAT	70.28	s0_2_3_7
+5	19	UNSAT	115.36	s0_2_4_5
+5	20	UNSAT	148.81	s0_2_4_6
+5	21	UNSAT	46.29	s0_2_4_7
+5	22	UNSAT	145.68	s0_2_5_6
+5	23	UNSAT	74.85	s0_2_5_7
+5	24	UNSAT	54.12	s0_2_6_7
+5	25	UNSAT	121.62	s0_3_4_5
+5	26	UNSAT	98.70	s0_3_4_6
+5	27	UNSAT	75.48	s0_3_4_7
+5	28	UNSAT	95.85	s0_3_5_6
+5	29	UNSAT	73.61	s0_3_5_7
+5	30	UNSAT	55.70	s0_3_6_7
+5	31	UNSAT	73.44	s0_4_5_6
+5	32	UNSAT	52.89	s0_4_5_7
+5	33	UNSAT	39.24	s0_4_6_7
+5	34	UNSAT	41.50	s0_5_6_7
+# every size in 1..5 is unsatisfiable

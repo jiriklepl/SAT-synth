@@ -1,0 +1,16 @@
+# gol on the rows with alive = 0, i.e. [sum = 3]; I6 (alive) is not read
+# best known program: gol-gates-14.txt with T10: OR(I6, T5) replaced by T5
+T0: AND(I1, I3)
+T1: AND(I0, I2)
+T2: XOR(T0, T1)
+T3: XOR(I0, I2)
+T4: AND(I4, T3)
+T5: XOR(I4, T3)
+T6: OR(I1, I3)
+T7: OR(T2, T4)
+T8: AND(T6, T7)
+T9: OR(T6, T7)
+T10: OR(I5, T8)
+T11: XOR(T9, T10)
+T12: AND(T5, T11)
+OUT0: T12
