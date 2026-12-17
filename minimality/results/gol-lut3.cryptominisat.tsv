@@ -40,4 +40,4 @@ length	cube	verdict	seconds	label
 5	32	UNSAT	52.89	s0_4_5_7
 5	33	UNSAT	39.24	s0_4_6_7
 5	34	UNSAT	41.50	s0_5_6_7
-# every size in 1..5 is unsatisfiable
+# every length in 1..5 is unsatisfiable

@@ -1,4 +1,4 @@
-# 8 instructions, correct on all 32 care rows
+# length 8, correct on all 32 examples
 T0: AND(I0, I1)
 T1: OR(I0, I1)
 T2: OR(I2, T0)

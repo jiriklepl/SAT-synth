@@ -1,4 +1,4 @@
-# 6 instructions, correct on all 24 care rows
+# length 6, correct on all 24 examples
 T0: AND(I0, I2)
 T1: XOR(I0, I2)
 T2: XOR(I1, I3)

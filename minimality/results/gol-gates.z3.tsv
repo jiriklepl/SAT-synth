@@ -7,4 +7,4 @@ length	cube	verdict	seconds	label
 4	-	UNSAT	0.16	
 5	-	UNSAT	0.29	
 6	-	UNSAT	7.06	
-# every size in 1..6 is unsatisfiable
+# every length in 1..6 is unsatisfiable

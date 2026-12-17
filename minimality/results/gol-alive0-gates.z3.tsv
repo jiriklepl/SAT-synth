@@ -133,4 +133,4 @@ length	cube	verdict	seconds	label
 8	60	UNSAT	20.94	s0_5_6:AND
 8	61	UNSAT	23.90	s0_5_6:OR
 8	62	UNSAT	17.41	s0_5_6:XOR
-# every size in 1..8 is unsatisfiable
+# every length in 1..8 is unsatisfiable

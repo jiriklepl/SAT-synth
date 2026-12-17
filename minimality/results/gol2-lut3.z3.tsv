@@ -5,4 +5,4 @@ length	cube	verdict	seconds	label
 2	-	UNSAT	0.02	
 3	-	UNSAT	0.10	
 4	-	SAT	0.07	
-# circuit with 4 instructions found
+# program of length 4 found

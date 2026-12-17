@@ -149,7 +149,7 @@ struct QuantifiedSpecification {
     EvalEnv env;                         // static slots hold resolved values; other slots are scratch
     std::size_t static_slot_count = 0;   // scalar slots below this index are compile-time constants
     std::vector<Quantifier> quantifiers;
-    std::vector<std::pair<std::size_t, std::unique_ptr<Expr>>> row_lets;  // in dependency order
+    std::vector<std::pair<std::size_t, std::unique_ptr<Expr>>> example_lets;  // in dependency order
     std::unique_ptr<Expr> where;
     std::vector<std::unique_ptr<Expr>> inputs;
     std::vector<std::unique_ptr<Expr>> outputs;

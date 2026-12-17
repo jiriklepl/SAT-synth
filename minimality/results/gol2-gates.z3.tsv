@@ -97,4 +97,4 @@ length	cube	verdict	seconds	label
 8	42	SKIPPED	0.00	s0_4_5:AND
 8	43	SKIPPED	0.00	s0_4_5:OR
 8	44	SKIPPED	0.00	s0_4_5:XOR
-# circuit with 8 instructions found
+# program of length 8 found

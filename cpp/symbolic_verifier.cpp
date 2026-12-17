@@ -465,7 +465,7 @@ SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification
             quantifier.domain);
     }
 
-    for (const auto &[slot, ast] : specification_->row_lets) {
+    for (const auto &[slot, ast] : specification_->example_lets) {
         lowering.bind_let_example(slot, *ast);
     }
     if (specification_->where) domain_constraints_.push_back(lowering.to_bool(*specification_->where));

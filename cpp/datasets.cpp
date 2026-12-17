@@ -752,9 +752,9 @@ std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const 
         }
     }
 
-    const std::unordered_map<std::string, std::string> raw_row_lets = read_lets(definition, "let_example");
+    const std::unordered_map<std::string, std::string> raw_example_lets = read_lets(definition, "let_example");
 
-    std::set<std::string> compiling_row;
+    std::set<std::string> compiling_example_lets;
 
     auto resolve_tuple_var = [&](const std::string &name) -> std::size_t {
         if (auto it = env.tuple_slots.find(name); it != env.tuple_slots.end()) {
@@ -767,21 +767,21 @@ std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const 
         if (auto it = env.scalar_slots.find(name); it != env.scalar_slots.end()) {
             return it->second;
         }
-        if (auto it = raw_row_lets.find(name); it != raw_row_lets.end()) {
-            if (!compiling_row.insert(name).second) {
+        if (auto it = raw_example_lets.find(name); it != raw_example_lets.end()) {
+            if (!compiling_example_lets.insert(name).second) {
                 throw std::runtime_error(std::format("Cyclic let_example definition for variable: {}", name));
             }
             ExprParser parser(it->second, self, resolve_tuple_var);
             auto ast = parser.parse();
             const std::size_t slot = env.ensure_scalar_slot(name);
-            compiled->row_lets.emplace_back(slot, std::move(ast));
-            compiling_row.erase(name);
+            compiled->example_lets.emplace_back(slot, std::move(ast));
+            compiling_example_lets.erase(name);
             return slot;
         }
         throw std::runtime_error(std::format("Unknown variable in dataset expression: {}", name));
     };
 
-    for (const auto &[name, _] : raw_row_lets) {
+    for (const auto &[name, _] : raw_example_lets) {
         (void)resolve_row_var(name);
     }
 
@@ -898,7 +898,7 @@ std::int64_t evaluate_scalar(const Expr &expr, const EvalEnv &env) {
 }
 
 std::optional<Example> QuantifiedSpecification::example_at(EvalEnv &scratch) const {
-    for (const auto &[slot, ast] : row_lets) {
+    for (const auto &[slot, ast] : example_lets) {
         scratch.scalars[slot] = eval_scalar(*ast, scratch);
     }
     if (where && eval_scalar(*where, scratch) == 0) {

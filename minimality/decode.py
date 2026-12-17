@@ -28,7 +28,7 @@ def read_model(text):
 def decode(cnf_path, model_text):
     """Returns (program lines, number of Examples, number of Examples the program gets wrong)."""
     info = json.loads(Path(f"{cnf_path}.map.json").read_text())
-    n, m, lut3, examples, names = info["n"], info["m"], info["lut3"], info["rows"], info["names"]
+    n, m, lut3, examples, names = info["n"], info["m"], info["lut3"], info["examples"], info["names"]
     true = read_model(model_text)
 
     def on(name):

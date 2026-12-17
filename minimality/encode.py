@@ -383,7 +383,7 @@ def write_cnf(path, examples, m, sym, lut3, comment=""):
         out.writelines(" ".join(map(str, clause)) + " 0\n"
                        for clause in sorted(cnf.clauses, key=lambda c: (len(c), c)))
     Path(f"{path}.map.json").write_text(
-        json.dumps({"n": n, "m": m, "lut3": lut3, "rows": examples, "names": cnf.names}))
+        json.dumps({"n": n, "m": m, "lut3": lut3, "examples": examples, "names": cnf.names}))
     return cnf.nvars, len(cnf.clauses)
 
 
