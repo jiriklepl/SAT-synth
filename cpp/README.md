@@ -2,7 +2,7 @@
 
 `sat_synth_cpp` is the solver and post-processor for straight-line (SSA) boolean program synthesis.
 
-It supports declarative JSON configs with explicit examples or first-order quantified specifications, as well as built-in datasets selected by config `type` or `--dataset`.
+It reads Datasets from JSON files with explicit Examples or a first-order Quantified specification, and built-in Datasets selected by the `type` key or by `--dataset`.
 
 For quantified specifications with large or unmaterialized domains, it features a hybrid symbolic CEGIS engine (`SymbolicVerifier`) that couples quantifier-free bit-vector (`QF_BV`) miter checks with on-the-fly basis bitset accumulation, as well as two-tier counterexample-guided post-processing candidate verification.
 
@@ -44,9 +44,9 @@ ctest --test-dir build/debug-sanitize --output-on-failure
 
 ## Authoring Declarative JSON Datasets
 
-Datasets are declarative JSON configurations, either built in (`cpp/datasets/*.json`) or passed via `--config`.
+Datasets are declarative JSON files, either built in (`cpp/datasets/*.json`) or passed via `--config`.
 
-A dataset config can either provide explicit `examples` or a declarative quantified specification (`forall` + `inputs` + `outputs`):
+A Dataset JSON file either lists explicit `examples` or gives a Quantified specification (`forall` + `inputs` + `outputs`):
 
 ```json
 {
@@ -88,8 +88,8 @@ A dataset config can either provide explicit `examples` or a declarative quantif
 
 ### Schema Reference
 
-- **`defaults`** *(object, optional)*: Default runtime configuration object returned by `default_dataset_config(name)`.
-- **`params`** *(object, optional)*: Parameter bindings `{"<name>": {"path": "<dotted.path>" | ["<path1>", ...], "default": <int|bool>}}` resolved against the runtime config.
+- **`defaults`** *(object, optional)*: Default parameter values. `default_dataset_json(name)` returns them, with `type` and `instructions`, as the Dataset JSON of the built-in Dataset `name`.
+- **`params`** *(object, optional)*: Parameter bindings `{"<name>": {"path": "<dotted.path>" | ["<path1>", ...], "default": <int|bool>}}` resolved against the Dataset JSON that selects this Dataset: the `--config` file, or the defaults for `--dataset`.
 - **`constraints`** *(array, optional)*: Static validation rules `{"check": "<expr>", "error": "<message>"}` evaluated before building the dataset.
 - **`let`** *(object, optional)*: Static scalar constants evaluated in dependency order before quantification.
 - **`num_inputs`** / **`num_outputs`** *(integer or expression string)*: Declared circuit input and output bit widths.
@@ -127,8 +127,8 @@ When the total domain size exceeds `--max-materialized-examples` (default `65536
 
 - `sat_synth_cpp.cpp`: thin `main()` entrypoint delegating to `run_cli`.
 - `cli.*`: `cxxopts` command-line parsing, `run_cli` orchestration, and user-facing logging.
-- `config.*`: JSON config loading and dataset dumping.
-- `datasets.*`: loader and evaluator for declarative dataset config files in `cpp/datasets/*.json`.
+- `config.*`: loading a Dataset JSON file and dumping a Dataset.
+- `datasets.*`: loader and evaluator for the declarative Dataset files in `cpp/datasets/*.json`.
 - `datasets/*.json`: declarative quantified dataset definitions.
 - `quantified_spec.hpp`: declarative AST for quantified domains, predicates, and basis seeds.
 - `symbolic_verifier.*`: Z3 QF_BV symbolic miter verification, counterexample extraction, and the candidate
@@ -154,21 +154,21 @@ When the total domain size exceeds `--max-materialized-examples` (default `65536
 ## Run
 
 ```bash
-build/release/sat_synth_cpp --config path/to/config.json --cegis --cegis-initial-size 1
+build/release/sat_synth_cpp --config path/to/dataset.json --cegis --cegis-initial-size 1
 build/release/sat_synth_cpp --dataset adder --cegis
 build/release/sat_synth_cpp --config typed-dataset.json --dump-dataset
-build/release/sat_synth_cpp --config path/to/config.json --assume path/to/program.txt
-build/release/sat_synth_cpp --config path/to/config.json --make-smt2
-build/release/sat_synth_cpp --config path/to/config.json --make-dimacs
-build/release/sat_synth_cpp --config path/to/config.json --make-blif
-build/release/sat_synth_cpp --config path/to/config.json --output-blif
-build/release/sat_synth_cpp --config path/to/config.json --post-process --post-process-resynthesis-maxnodes 5
-build/release/sat_synth_cpp --config path/to/config.json --post-process --post-process-score 'program-length;max-output-depth,operator-cost'
-build/release/sat_synth_cpp --config path/to/config.json --post-process --post-process-replace-patience 50
-build/release/sat_synth_cpp --config path/to/config.json --post-process --post-process-plateau-rounds 0 --post-process-beam-width 4
+build/release/sat_synth_cpp --config path/to/dataset.json --assume path/to/program.txt
+build/release/sat_synth_cpp --config path/to/dataset.json --make-smt2
+build/release/sat_synth_cpp --config path/to/dataset.json --make-dimacs
+build/release/sat_synth_cpp --config path/to/dataset.json --make-blif
+build/release/sat_synth_cpp --config path/to/dataset.json --output-blif
+build/release/sat_synth_cpp --config path/to/dataset.json --post-process --post-process-resynthesis-maxnodes 5
+build/release/sat_synth_cpp --config path/to/dataset.json --post-process --post-process-score 'program-length;max-output-depth,operator-cost'
+build/release/sat_synth_cpp --config path/to/dataset.json --post-process --post-process-replace-patience 50
+build/release/sat_synth_cpp --config path/to/dataset.json --post-process --post-process-plateau-rounds 0 --post-process-beam-width 4
 build/release/sat_synth_cpp --dataset adder --instructions 2 --lut3
-build/release/sat_synth_cpp --config path/to/config.json -vv
-build/release/sat_synth_cpp --config path/to/config.json --profile
+build/release/sat_synth_cpp --config path/to/dataset.json -vv
+build/release/sat_synth_cpp --config path/to/dataset.json --profile
 build/release/sat_synth_cpp --list-datasets
 ```
 

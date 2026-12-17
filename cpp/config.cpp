@@ -11,13 +11,13 @@
 #include <string>
 #include <utility>
 
-nlohmann::json config_to_json(const Config &cfg) {
+nlohmann::json dataset_to_json(const Dataset &dataset) {
     nlohmann::json result;
-    result["num_inputs"] = cfg.num_inputs;
-    result["num_outputs"] = cfg.num_outputs;
-    result["instructions"] = cfg.instructions;
+    result["num_inputs"] = dataset.num_inputs;
+    result["num_outputs"] = dataset.num_outputs;
+    result["instructions"] = dataset.instructions;
     result["examples"] = nlohmann::json::array();
-    for (const auto &example : cfg.examples) {
+    for (const auto &example : dataset.examples) {
         nlohmann::json raw_example;
         raw_example["inputs"] = nlohmann::json::array();
         raw_example["outputs"] = nlohmann::json::array();
@@ -37,16 +37,16 @@ nlohmann::json config_to_json(const Config &cfg) {
     return result;
 }
 
-Config load_explicit_examples(const nlohmann::json &cfg) {
-    Config result;
-    result.num_inputs = cfg.at("num_inputs").get<int>();
-    result.num_outputs = cfg.at("num_outputs").get<int>();
-    result.instructions = cfg.value("instructions", kDefaultProgramLength);
+Dataset load_explicit_examples(const nlohmann::json &description) {
+    Dataset result;
+    result.num_inputs = description.at("num_inputs").get<int>();
+    result.num_outputs = description.at("num_outputs").get<int>();
+    result.instructions = description.value("instructions", kDefaultProgramLength);
     if (result.num_inputs <= 0 || result.num_outputs <= 0 || result.instructions < 0) {
         throw std::runtime_error("Invalid num_inputs, num_outputs, or instructions");
     }
 
-    for (const auto &raw_ex : cfg.at("examples")) {
+    for (const auto &raw_ex : description.at("examples")) {
         Example ex;
         for (const auto &raw_input : raw_ex.at("inputs")) {
             if (!raw_input.is_boolean()) {
@@ -75,14 +75,14 @@ Config load_explicit_examples(const nlohmann::json &cfg) {
     return result;
 }
 
-Config load_config(const std::string &path, const DatasetLoadOptions &options) {
+Dataset load_dataset_file(const std::string &path, const DatasetLoadOptions &options) {
     std::ifstream in(path);
     if (!in) {
-        throw std::runtime_error(std::format("Config file not found: {}", path));
+        throw std::runtime_error(std::format("Dataset file not found: {}", path));
     }
-    nlohmann::json cfg;
-    in >> cfg;
+    nlohmann::json description;
+    in >> description;
 
-    if (cfg.contains("examples")) return load_explicit_examples(cfg);
-    return build_dataset_from_config(cfg, options);
+    if (description.contains("examples")) return load_explicit_examples(description);
+    return build_dataset_from_json(description, options);
 }

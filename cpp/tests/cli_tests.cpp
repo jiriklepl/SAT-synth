@@ -191,7 +191,7 @@ TEST_CASE("CLI validation rejects invalid combinations and counts") {
         parse_args(static_cast<int>(std::size(empty_score_metric)), const_cast<char **>(empty_score_metric)));
 }
 
-TEST_CASE("CLI list-datasets works without config or dataset") {
+TEST_CASE("CLI list-datasets works without --config or --dataset") {
     const char *argv[] = {"sat_synth_cpp", "--list-datasets"};
     CliOptions options = parse_args(static_cast<int>(std::size(argv)), const_cast<char **>(argv));
     REQUIRE(options.list_datasets);
@@ -220,17 +220,37 @@ TEST_CASE("usage text mentions main input modes") {
     REQUIRE(out.str().contains("--max-materialized-examples"));
 }
 
-TEST_CASE("usage text describes --assume as a program text file of fixed Instructions and Outputs") {
+namespace {
+
+// The usage text with its whitespace collapsed, so that a description reads the same however cxxopts wraps it.
+std::string collapsed_usage() {
     std::ostringstream out;
     print_usage(out);
-    // Collapse whitespace so that the description reads the same however cxxopts wraps it.
     std::istringstream help(out.str());
     std::string usage;
     for (std::string word; help >> word;) {
         usage += usage.empty() ? word : " " + word;
     }
-    REQUIRE(usage.contains("--assume arg Path to a program text file whose Instructions and Outputs are fixed "
-                           "(a complete program is only checked), or - for stdin"));
+    return usage;
+}
+
+}  // namespace
+
+TEST_CASE("usage text describes --assume as a program text file of fixed Instructions and Outputs") {
+    REQUIRE(collapsed_usage().contains("--assume arg Path to a program text file whose Instructions and Outputs are "
+                                       "fixed (a complete program is only checked), or - for stdin"));
+}
+
+TEST_CASE("usage text calls what --config and --dataset select a Dataset") {
+    const std::string usage = collapsed_usage();
+    REQUIRE(usage.contains("A Dataset is a built-in name (--list-datasets) or a JSON file with explicit Examples or "
+                           "a Quantified specification"));
+    REQUIRE(usage.contains("--config arg Path to a Dataset JSON file"));
+    REQUIRE(usage.contains("--dataset arg Choose a built-in Dataset"));
+    REQUIRE(usage.contains("--make-blif Output the Dataset in BLIF format and exit"));
+    REQUIRE_FALSE(usage.contains("JSON config"));
+    REQUIRE_FALSE(usage.contains("dataset config"));
+    REQUIRE_FALSE(usage.contains("problem specification"));
 }
 
 TEST_CASE("CLI parses max-materialized-examples, batching, seed, do-all, and dump-dataset") {

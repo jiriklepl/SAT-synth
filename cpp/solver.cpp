@@ -110,19 +110,19 @@ std::vector<Example> symbolic_counterexamples(SymbolicVerifier &verifier, const 
     return verifier.find_counterexamples(program, max_counterexamples, std::nullopt, profile);
 }
 
-// Counterexample-guided synthesis. `cfg.examples` is checked natively with packed simulation; when `verifier` is
+// Counterexample-guided synthesis. `dataset.examples` is checked natively with packed simulation; when `verifier` is
 // set (quantified datasets that are not unrolled) a candidate that passes all of them is additionally proven for
 // the whole quantified domain, and any counterexample is appended to `learned` and encoded into the solver.
-z3::check_result solve_with_cegis(z3::context &ctx, z3::solver &solver, const Config &cfg, const ProgramSpec &spec,
+z3::check_result solve_with_cegis(z3::context &ctx, z3::solver &solver, const Dataset &dataset, const ProgramSpec &spec,
                                   const SolveOptions &options, SymbolicVerifier *verifier,
                                   std::vector<Example> &learned, std::optional<Program> &program) {
-    const PackedExamples packed_examples = pack_examples(cfg.examples, spec.num_inputs, spec.num_outputs);
-    boost::dynamic_bitset<> active(cfg.examples.size());
-    const std::size_t initial_count = std::min(options.cegis_initial_size, cfg.examples.size());
+    const PackedExamples packed_examples = pack_examples(dataset.examples, spec.num_inputs, spec.num_outputs);
+    boost::dynamic_bitset<> active(dataset.examples.size());
+    const std::size_t initial_count = std::min(options.cegis_initial_size, dataset.examples.size());
     active.set(0, initial_count, true);
     log(options.logger, log_level::kProgress, "CEGIS starting with {}/{} examples{}", initial_count,
-        cfg.examples.size(), verifier != nullptr ? " (symbolic verification over the full domain)" : "");
-    add_example_constraints(ctx, solver, std::span(cfg.examples).first(initial_count), "cegis0", spec,
+        dataset.examples.size(), verifier != nullptr ? " (symbolic verification over the full domain)" : "");
+    add_example_constraints(ctx, solver, std::span(dataset.examples).first(initial_count), "cegis0", spec,
                             options.encoding, options.profile);
 
     std::size_t iteration = 0;
@@ -149,7 +149,7 @@ z3::check_result solve_with_cegis(z3::context &ctx, z3::solver &solver, const Co
             for (const std::size_t idx : mismatches) {
                 if (!active.test(idx)) {
                     active.set(idx);
-                    counterexamples.push_back(cfg.examples[idx]);
+                    counterexamples.push_back(dataset.examples[idx]);
                 }
                 if (counterexamples.size() >= options.cegis_counterexamples) break;
             }
@@ -172,8 +172,8 @@ struct Batch {
     std::size_t end = 0;
 };
 
-std::vector<Batch> example_batches(const Config &cfg, const SolveOptions &options) {
-    const std::size_t total = cfg.examples.size();
+std::vector<Batch> example_batches(const Dataset &dataset, const SolveOptions &options) {
+    const std::size_t total = dataset.examples.size();
     const std::size_t batch_size = std::max<std::size_t>(1, options.batch_size.value_or(total));
     std::vector<Batch> batches;
     for (std::size_t begin = 0; begin < total; begin += batch_size) {
@@ -182,23 +182,23 @@ std::vector<Batch> example_batches(const Config &cfg, const SolveOptions &option
     return batches;
 }
 
-void add_batch(z3::context &ctx, z3::solver &solver, const Config &cfg, const ProgramSpec &spec,
+void add_batch(z3::context &ctx, z3::solver &solver, const Dataset &dataset, const ProgramSpec &spec,
                const SolveOptions &options, const Batch &batch) {
-    add_example_constraints(ctx, solver, std::span(cfg.examples).subspan(batch.begin, batch.end - batch.begin),
+    add_example_constraints(ctx, solver, std::span(dataset.examples).subspan(batch.begin, batch.end - batch.begin),
                             std::format("b{}", batch.index), spec, options.encoding, options.profile);
 }
 
-z3::check_result solve_with_batches(z3::context &ctx, z3::solver &solver, const Config &cfg, const ProgramSpec &spec,
-                                    const SolveOptions &options) {
+z3::check_result solve_with_batches(z3::context &ctx, z3::solver &solver, const Dataset &dataset,
+                                    const ProgramSpec &spec, const SolveOptions &options) {
     z3::check_result result = z3::unknown;
-    for (const Batch &batch : example_batches(cfg, options)) {
+    for (const Batch &batch : example_batches(dataset, options)) {
         const std::size_t number = batch.index + 1;
         log(options.logger, log_level::kTrace, "Encoding batch {} examples [{}, {})", number, batch.begin, batch.end);
-        add_batch(ctx, solver, cfg, spec, options, batch);
+        add_batch(ctx, solver, dataset, spec, options, batch);
         if (options.do_all) continue;
         result = timed_check(solver, options.profile, options.logger, std::format("Batch {}", number));
         if (result != z3::sat) break;
-        log(options.logger, log_level::kProgress, "Processed {}/{} examples", batch.end, cfg.examples.size());
+        log(options.logger, log_level::kProgress, "Processed {}/{} examples", batch.end, dataset.examples.size());
     }
     if (options.do_all) {
         result = timed_check(solver, options.profile, options.logger, "All batches");
@@ -212,11 +212,11 @@ SolveStatus map_status(z3::check_result result) {
     return SolveStatus::Unknown;
 }
 
-void require_materialized(const Config &cfg, const std::string &what) {
-    if (cfg.fully_materialized) return;
+void require_materialized(const Dataset &dataset, const std::string &what) {
+    if (dataset.fully_materialized) return;
     throw std::runtime_error(std::format("{} needs the full dataset, but its quantified domain has {} rows and was "
                                          "not unrolled; raise --max-materialized-examples to unroll it",
-                                         what, cfg.domain_size));
+                                         what, dataset.domain_size));
 }
 
 z3::solver create_base_solver(z3::context &ctx, const ProgramSpec &spec, const SolveOptions &options) {
@@ -235,42 +235,44 @@ std::optional<Program> directly_checkable_program(const ProgramSpec &spec, const
 
 // Decides what the solver would: whether `program` satisfies the encoding's structural constraints and every
 // example (for a domain that is not unrolled: every row of the quantified spec).
-bool assumed_program_is_correct(const Program &program, const Config &cfg, const ProgramSpec &spec,
+bool assumed_program_is_correct(const Program &program, const Dataset &dataset, const ProgramSpec &spec,
                                 SymbolicVerifier *verifier, ProfileData *profile) {
     if (validate_program_invariants(program, spec.num_inputs, spec.num_outputs).has_value()) return false;
     // Every function has a lookup table in the order of the encoding (see `normalize_lut`).
     if (!spec.lut3 && !std::ranges::all_of(program.instrs, encodable_operands)) return false;
-    if (!timed_verify_program(program, cfg.examples, spec.num_inputs, spec.num_outputs, profile).empty()) return false;
+    if (!timed_verify_program(program, dataset.examples, spec.num_inputs, spec.num_outputs, profile).empty())
+        return false;
     return verifier == nullptr || symbolic_counterexamples(*verifier, program, 1, profile).empty();
 }
 
-z3::solver create_fully_constrained_solver(z3::context &ctx, const Config &cfg, const ProgramSpec &spec,
-                                          const SolveOptions &options) {
+z3::solver create_fully_constrained_solver(z3::context &ctx, const Dataset &dataset, const ProgramSpec &spec,
+                                           const SolveOptions &options) {
     z3::solver solver = create_base_solver(ctx, spec, options);
-    for (const Batch &batch : example_batches(cfg, options)) add_batch(ctx, solver, cfg, spec, options, batch);
+    for (const Batch &batch : example_batches(dataset, options))
+        add_batch(ctx, solver, dataset, spec, options, batch);
     return solver;
 }
 
 }  // namespace
 
-SolveResult solve_config(const Config &cfg, const SolveOptions &options) {
-    const ProgramSpec spec = make_program_spec(cfg, options.lut3);
+SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
+    const ProgramSpec spec = make_program_spec(dataset, options.lut3);
     // Quantified domains that were not unrolled can only be solved by CEGIS against the symbolic verifier.
     std::unique_ptr<SymbolicVerifier> verifier;
-    if (!cfg.fully_materialized) {
-        if (options.do_all) require_materialized(cfg, "--do-all");
-        if (!cfg.quantified) throw std::runtime_error("dataset is not materialized and has no quantified spec");
-        verifier = std::make_unique<SymbolicVerifier>(cfg.quantified);
+    if (!dataset.fully_materialized) {
+        if (options.do_all) require_materialized(dataset, "--do-all");
+        if (!dataset.quantified) throw std::runtime_error("dataset is not materialized and has no quantified spec");
+        verifier = std::make_unique<SymbolicVerifier>(dataset.quantified);
     }
     const auto start = Clock::now();
     std::optional<Program> program;
-    std::vector<Example> learned;  // counterexamples discovered symbolically (not part of cfg.examples)
+    std::vector<Example> learned;  // counterexamples discovered symbolically (not part of dataset.examples)
     z3::check_result z3_result = z3::unknown;
     if (std::optional<Program> assumed = directly_checkable_program(spec, options)) {
         // Nothing is left for the solver to choose, and evaluating a program is much cheaper than encoding it.
         log(options.logger, log_level::kProgress,
             "Assumptions fix the whole program; checking it without the solver");
-        const bool correct = assumed_program_is_correct(*assumed, cfg, spec, verifier.get(), options.profile);
+        const bool correct = assumed_program_is_correct(*assumed, dataset, spec, verifier.get(), options.profile);
         z3_result = correct ? z3::sat : z3::unsat;
         program = std::move(assumed);
     } else {
@@ -281,8 +283,8 @@ SolveResult solve_config(const Config &cfg, const SolveOptions &options) {
             encoding_summary(options.encoding), options.lut3 ? ", gates=lut3" : "");
         z3::context ctx;
         z3::solver solver = create_base_solver(ctx, spec, options);
-        z3_result = use_cegis ? solve_with_cegis(ctx, solver, cfg, spec, options, verifier.get(), learned, program)
-                              : solve_with_batches(ctx, solver, cfg, spec, options);
+        z3_result = use_cegis ? solve_with_cegis(ctx, solver, dataset, spec, options, verifier.get(), learned, program)
+                              : solve_with_batches(ctx, solver, dataset, spec, options);
         if (z3_result == z3::sat && !program.has_value()) {
             program = timed_extract_program(ctx, solver.get_model(), spec, options.profile);
         }
@@ -298,9 +300,9 @@ SolveResult solve_config(const Config &cfg, const SolveOptions &options) {
     program = canonicalize_program(*program, spec.num_inputs);
     // The example basis: the dataset's rows plus anything the symbolic verifier taught us.
     std::vector<Example> merged;
-    std::span<const Example> basis = cfg.examples;
+    std::span<const Example> basis = dataset.examples;
     if (!learned.empty()) {
-        merged = cfg.examples;
+        merged = dataset.examples;
         merged.insert(merged.end(), learned.begin(), learned.end());
         basis = merged;
     }
@@ -311,9 +313,9 @@ SolveResult solve_config(const Config &cfg, const SolveOptions &options) {
         if (verifier != nullptr) {
             // Post-processing filters its rewrites by simulation before proving them, and rows are far cheaper
             // to sample than proofs are to refute, so give it a denser picture of the domain than CEGIS needed.
-            if (merged.empty()) merged = cfg.examples;
+            if (merged.empty()) merged = dataset.examples;
             const std::vector<Example> samples =
-                seed_basis(*cfg.quantified, kPostProcessBasisSize, postprocess.random_seed);
+                seed_basis(*dataset.quantified, kPostProcessBasisSize, postprocess.random_seed);
             merged.insert(merged.end(), samples.begin(), samples.end());
             basis = merged;
         }
@@ -338,19 +340,19 @@ SolveResult solve_config(const Config &cfg, const SolveOptions &options) {
     return result;
 }
 
-std::string make_smt2(const Config &cfg, const SolveOptions &options) {
-    require_materialized(cfg, "--make-smt2");
-    const ProgramSpec spec = make_program_spec(cfg, options.lut3);
+std::string make_smt2(const Dataset &dataset, const SolveOptions &options) {
+    require_materialized(dataset, "--make-smt2");
+    const ProgramSpec spec = make_program_spec(dataset, options.lut3);
     z3::context ctx;
-    z3::solver solver = create_fully_constrained_solver(ctx, cfg, spec, options);
+    z3::solver solver = create_fully_constrained_solver(ctx, dataset, spec, options);
     return solver.to_smt2();
 }
 
-std::string make_dimacs(const Config &cfg, const SolveOptions &options) {
-    require_materialized(cfg, "--make-dimacs");
-    const ProgramSpec spec = make_program_spec(cfg, options.lut3);
+std::string make_dimacs(const Dataset &dataset, const SolveOptions &options) {
+    require_materialized(dataset, "--make-dimacs");
+    const ProgramSpec spec = make_program_spec(dataset, options.lut3);
     z3::context ctx;
-    z3::solver solver = create_fully_constrained_solver(ctx, cfg, spec, options);
+    z3::solver solver = create_fully_constrained_solver(ctx, dataset, spec, options);
 
     z3::goal goal(ctx);
     goal.add(solver.assertions());

@@ -31,7 +31,7 @@ cmake --build --preset release -j
 # Solve incrementally with batches of 16 examples
 ./build/release/sat_synth_cpp --dataset gol --batch-size 16
 
-# Use a custom config and override instruction budget
+# Use a custom Dataset and override its Instruction budget
 ./build/release/sat_synth_cpp --config path/to/dataset.json --instructions 12
 
 # Shorten the synthesized program by local search (see cpp/README.md, "Post-processing")

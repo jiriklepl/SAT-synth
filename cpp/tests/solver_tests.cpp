@@ -8,30 +8,30 @@
 
 namespace {
 
-Config xor_config(int instructions) {
-    Config cfg;
-    cfg.num_inputs = 2;
-    cfg.num_outputs = 1;
-    cfg.instructions = instructions;
-    cfg.examples = {
+Dataset xor_config(int instructions) {
+    Dataset dataset;
+    dataset.num_inputs = 2;
+    dataset.num_outputs = 1;
+    dataset.instructions = instructions;
+    dataset.examples = {
         make_example("00", "0"),
         make_example("01", "1"),
         make_example("10", "1"),
         make_example("11", "0"),
     };
-    return cfg;
+    return dataset;
 }
 
-Config wide_identity_config() {
-    Config cfg;
-    cfg.num_inputs = 1;
-    cfg.num_outputs = 1;
-    cfg.instructions = 0;
+Dataset wide_identity_config() {
+    Dataset dataset;
+    dataset.num_inputs = 1;
+    dataset.num_outputs = 1;
+    dataset.instructions = 0;
     for (std::size_t idx = 0; idx < 130; ++idx) {
         const bool bit = (idx % 2) != 0;
-        cfg.examples.push_back(make_example({bit}, {bit}));
+        dataset.examples.push_back(make_example({bit}, {bit}));
     }
-    return cfg;
+    return dataset;
 }
 
 }  // namespace
@@ -41,7 +41,7 @@ TEST_CASE("solver reports SAT for CEGIS and batched solving") {
     cegis.cegis = true;
     cegis.cegis_initial_size = 1;
     cegis.cegis_counterexamples = 1;
-    const SolveResult cegis_result = solve_config(xor_config(1), cegis);
+    const SolveResult cegis_result = solve_dataset(xor_config(1), cegis);
     REQUIRE(cegis_result.status == SolveStatus::Sat);
     REQUIRE(cegis_result.program.has_value());
     REQUIRE(cegis_result.mismatch_count == 0);
@@ -49,14 +49,14 @@ TEST_CASE("solver reports SAT for CEGIS and batched solving") {
 
     SolveOptions batched;
     batched.batch_size = 2;
-    const SolveResult batched_result = solve_config(xor_config(1), batched);
+    const SolveResult batched_result = solve_dataset(xor_config(1), batched);
     REQUIRE(batched_result.status == SolveStatus::Sat);
     REQUIRE(batched_result.program.has_value());
     REQUIRE(batched_result.mismatch_count == 0);
 }
 
 TEST_CASE("solver reports UNSAT without a program") {
-    const SolveResult unsat = solve_config(xor_config(0), SolveOptions{});
+    const SolveResult unsat = solve_dataset(xor_config(0), SolveOptions{});
     REQUIRE(unsat.status == SolveStatus::Unsat);
     REQUIRE_FALSE(unsat.program.has_value());
     REQUIRE(unsat.mismatch_count == 0);
@@ -65,7 +65,7 @@ TEST_CASE("solver reports UNSAT without a program") {
 TEST_CASE("solver propagates unsupported solver errors") {
     SolveOptions options;
     options.solver = "missing-solver";
-    REQUIRE_THROWS(solve_config(xor_config(1), options));
+    REQUIRE_THROWS(solve_dataset(xor_config(1), options));
 }
 
 TEST_CASE("solver supports alternate encoding flags") {
@@ -73,14 +73,14 @@ TEST_CASE("solver supports alternate encoding flags") {
     options.encoding.encode_boolean = true;
     options.encoding.balanced_select = true;
     options.encoding.force_useful = true;
-    const SolveResult result = solve_config(xor_config(1), options);
+    const SolveResult result = solve_dataset(xor_config(1), options);
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(result.program.has_value());
     REQUIRE(result.mismatch_count == 0);
 }
 
 TEST_CASE("solver encodes batches wider than one mask word") {
-    const SolveResult result = solve_config(wide_identity_config(), SolveOptions{});
+    const SolveResult result = solve_dataset(wide_identity_config(), SolveOptions{});
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(result.program.has_value());
     REQUIRE(result.program->outputs == std::vector<int>{1});
@@ -92,7 +92,7 @@ TEST_CASE("solver records profiling counters and phase timings") {
     SolveOptions options;
     options.batch_size = 2;
     options.profile = &profile;
-    const SolveResult result = solve_config(xor_config(1), options);
+    const SolveResult result = solve_dataset(xor_config(1), options);
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(profile.structure_constraints > 0);
     REQUIRE(profile.example_constraints > 0);
@@ -114,11 +114,11 @@ TEST_CASE("solver records profiling counters and phase timings") {
 }
 
 TEST_CASE("solver profiles post-processing when enabled") {
-    Config cfg;
-    cfg.num_inputs = 2;
-    cfg.num_outputs = 1;
-    cfg.instructions = 2;
-    cfg.examples = {
+    Dataset dataset;
+    dataset.num_inputs = 2;
+    dataset.num_outputs = 1;
+    dataset.instructions = 2;
+    dataset.examples = {
         make_example("00", "0"),
         make_example("01", "1"),
         make_example("10", "1"),
@@ -135,7 +135,7 @@ TEST_CASE("solver profiles post-processing when enabled") {
     options.assumptions.outputs = {OutputAssumption{0, 4}};
     options.postprocess.enabled = true;
 
-    const SolveResult result = solve_config(cfg, options);
+    const SolveResult result = solve_dataset(dataset, options);
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(profile.post_processing_runs == 1);
     REQUIRE(profile.post_processing_input_instructions == 2);
@@ -147,7 +147,7 @@ TEST_CASE("solver applies assumptions before solving") {
     SolveOptions options;
     options.assumptions.instructions.push_back({0, {kOpXor, 1, 2}});
     options.assumptions.outputs.push_back({0, 3});
-    const SolveResult result = solve_config(xor_config(1), options);
+    const SolveResult result = solve_dataset(xor_config(1), options);
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(result.program.has_value());
     REQUIRE(result.program->instrs[0].op == kOpXor);
@@ -155,7 +155,7 @@ TEST_CASE("solver applies assumptions before solving") {
 
     SolveOptions contradictory;
     contradictory.assumptions.instructions.push_back({0, {kOpAnd, 1, 1}});
-    const SolveResult unsat = solve_config(xor_config(1), contradictory);
+    const SolveResult unsat = solve_dataset(xor_config(1), contradictory);
     REQUIRE(unsat.status == SolveStatus::Unsat);
 }
 
@@ -166,7 +166,7 @@ TEST_CASE("solver checks a completely assumed program without the solver") {
     // Operands are deliberately not in encoding order.
     options.assumptions.instructions = {{0, {kOpXor, 2, 1}}, {1, {kOpAnd, 3, kSourceConstantOne}}};
     options.assumptions.outputs = {{0, 4}};
-    const SolveResult result = solve_config(xor_config(2), options);
+    const SolveResult result = solve_dataset(xor_config(2), options);
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(result.program.has_value());
     REQUIRE(profile.solver_checks == 0);
@@ -175,25 +175,25 @@ TEST_CASE("solver checks a completely assumed program without the solver") {
 
     SECTION("a wrong program is unsatisfiable") {
         options.assumptions.instructions[0].instr.op = kOpAnd;
-        REQUIRE(solve_config(xor_config(2), options).status == SolveStatus::Unsat);
+        REQUIRE(solve_dataset(xor_config(2), options).status == SolveStatus::Unsat);
         REQUIRE(profile.solver_checks == 0);
     }
     SECTION("a program that the encoding cannot express is unsatisfiable") {
         // AND with equal operands and a forward reference violate the structural constraints.
         options.assumptions.instructions = {{0, {kOpXor, 1, 2}}, {1, {kOpAnd, 3, 3}}};
-        REQUIRE(solve_config(xor_config(2), options).status == SolveStatus::Unsat);
+        REQUIRE(solve_dataset(xor_config(2), options).status == SolveStatus::Unsat);
         options.assumptions.instructions = {{0, {kOpXor, 1, 4}}, {1, {kOpAnd, kSourceConstantOne, 3}}};
-        REQUIRE(solve_config(xor_config(2), options).status == SolveStatus::Unsat);
+        REQUIRE(solve_dataset(xor_config(2), options).status == SolveStatus::Unsat);
         REQUIRE(profile.solver_checks == 0);
     }
     SECTION("structural encoding options still go through the solver") {
         options.encoding.force_useful = true;
-        REQUIRE(solve_config(xor_config(2), options).status == SolveStatus::Sat);
+        REQUIRE(solve_dataset(xor_config(2), options).status == SolveStatus::Sat);
         REQUIRE(profile.solver_checks > 0);
     }
     SECTION("duplicate assumptions are left to the solver") {
         options.assumptions.instructions = {{0, {kOpXor, 1, 2}}, {0, {kOpAnd, 1, 2}}};
-        REQUIRE(solve_config(xor_config(2), options).status == SolveStatus::Unsat);
+        REQUIRE(solve_dataset(xor_config(2), options).status == SolveStatus::Unsat);
         REQUIRE(profile.solver_checks > 0);
     }
 }
@@ -203,7 +203,7 @@ TEST_CASE("solver accepts partial assumptions with operands in either order") {
     SolveOptions options;
     options.profile = &profile;
     options.assumptions.instructions.push_back({0, {kOpXor, 2, 1}});
-    const SolveResult result = solve_config(xor_config(1), options);
+    const SolveResult result = solve_dataset(xor_config(1), options);
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(profile.solver_checks > 0);
     REQUIRE(result.program->instrs[0].op == kOpXor);

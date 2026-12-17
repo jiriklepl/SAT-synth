@@ -94,14 +94,14 @@ cxxopts::Options make_options() {
         std::format("Solver to use: {}, {}, {}", kSolverZ3, kSolverSimpleTactic, kSolverCtxSimplifyTactic);
     // clang-format off
     options.add_options()
-        ("config", "Path to a JSON config", cxxopts::value<std::string>())
-        ("dataset", "Choose a built-in dataset config", cxxopts::value<std::string>())
+        ("config", "Path to a Dataset JSON file", cxxopts::value<std::string>())
+        ("dataset", "Choose a built-in Dataset", cxxopts::value<std::string>())
         ("assume", "Path to a program text file whose Instructions and Outputs are fixed (a complete program is only checked), or - for stdin", cxxopts::value<std::string>())
         ("list-datasets", "List built-in datasets")
         ("dump-dataset", "Print the generated dataset JSON and exit")
         ("make-smt2", "Output the problem in SMT-LIB2 format and exit")
         ("make-dimacs", "Output the problem in DIMACS CNF format and exit")
-        ("make-blif", "Output the problem specification in BLIF format and exit")
+        ("make-blif", "Output the Dataset in BLIF format and exit")
         ("output-blif", "Output the found program in BLIF format")
         ("post-process", "Shorten the solved program by local search")
         ("post-process-beam-width", "Maximum post-processing beam width", count(defaults.post_process_beam_width))
@@ -141,25 +141,25 @@ bool exports_full_dataset(const CliOptions &cli) {
     return cli.dump_dataset || cli.make_blif || cli.make_smt2 || cli.make_dimacs;
 }
 
-Config load_requested_config(const CliOptions &cli) {
+Dataset load_requested_dataset(const CliOptions &cli) {
     DatasetLoadOptions load_options;
     load_options.max_materialized_examples =
         cli.max_materialized_examples.value_or(exports_full_dataset(cli) ? kExportMaxMaterializedExamples
                                                                          : kDefaultMaxMaterializedExamples);
     load_options.basis_size = std::max(cli.cegis_initial_size, kDefaultBasisSize);
     load_options.seed = cli.seed;
-    Config cfg = cli.config_path.empty()
-                     ? build_dataset_from_config(default_dataset_config(cli.dataset_name), load_options)
-                     : load_config(cli.config_path, load_options);
-    if (exports_full_dataset(cli) && !cfg.fully_materialized) {
+    Dataset dataset = cli.config_path.empty()
+                          ? build_dataset_from_json(default_dataset_json(cli.dataset_name), load_options)
+                          : load_dataset_file(cli.config_path, load_options);
+    if (exports_full_dataset(cli) && !dataset.fully_materialized) {
         throw std::runtime_error(std::format("the quantified dataset has {} rows, which exceeds "
                                              "--max-materialized-examples ({}); it cannot be exported without "
                                              "unrolling",
-                                             cfg.domain_size, load_options.max_materialized_examples));
+                                             dataset.domain_size, load_options.max_materialized_examples));
     }
-    if (cli.instructions.has_value()) cfg.instructions = *cli.instructions;
-    if (cfg.instructions < 0) throw std::runtime_error("--instructions must be non-negative");
-    return cfg;
+    if (cli.instructions.has_value()) dataset.instructions = *cli.instructions;
+    if (dataset.instructions < 0) throw std::runtime_error("--instructions must be non-negative");
+    return dataset;
 }
 
 SolveOptions make_solve_options(const CliOptions &cli, const Logger &logger) {
@@ -241,12 +241,12 @@ void print_profile(std::ostream &err, const ProfileData &profile) {
     print("bv_cache_misses", profile.bv_cache_misses);
 }
 
-Assumptions load_assumptions(const CliOptions &cli, const Config &cfg, std::istream &in) {
+Assumptions load_assumptions(const CliOptions &cli, const Dataset &dataset, std::istream &in) {
     if (cli.assume_path.empty()) {
         return {};
     }
 
-    const ProgramSpec spec = make_program_spec(cfg, cli.lut3);
+    const ProgramSpec spec = make_program_spec(dataset, cli.lut3);
     if (cli.assume_path == "-") {
         return parse_assumptions(in, spec);
     }
@@ -263,8 +263,8 @@ Assumptions load_assumptions(const CliOptions &cli, const Config &cfg, std::istr
 void print_usage(std::ostream &out) {
     const cxxopts::Options options = make_options();
     out << "Usage: sat_synth_cpp (--config PATH | --dataset NAME) [options]\n\n"
-        << "A dataset is a built-in name (--list-datasets) or a JSON config with explicit examples or a\n"
-        << "quantified specification; see cpp/README.md.\n\n"
+        << "A Dataset is a built-in name (--list-datasets) or a JSON file with explicit Examples or a\n"
+        << "Quantified specification; see cpp/README.md.\n\n"
         << options.help();
 }
 
@@ -359,50 +359,49 @@ int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ost
 
         ProfileData profile;
         const auto dataset_start = Clock::now();
-        Config cfg = load_requested_config(cli);
+        Dataset dataset = load_requested_dataset(cli);
         if (cli.profile) profile.dataset_generation_seconds = elapsed_seconds(dataset_start);
-        logger.log(log_level::kProgress,
-                   "Loaded configuration with {} examples, {} inputs, {} outputs, and {} instructions",
-                   cfg.examples.size(), cfg.num_inputs, cfg.num_outputs, cfg.instructions);
+        logger.log(log_level::kProgress, "Loaded Dataset with {} Examples, {} Inputs, {} Outputs, and {} instructions",
+                   dataset.examples.size(), dataset.num_inputs, dataset.num_outputs, dataset.instructions);
         const auto exit_with_profile = [&](int code) {
             if (cli.profile) print_profile(err, profile);
             return code;
         };
 
         if (cli.dump_dataset) {
-            out << config_to_json(cfg).dump(2) << "\n";
+            out << dataset_to_json(dataset).dump(2) << "\n";
             return exit_with_profile(kExitSuccess);
         }
         if (cli.make_blif) {
-            export_spec_blif(out, cfg.examples, cfg.num_inputs, cfg.num_outputs);
+            export_spec_blif(out, dataset.examples, dataset.num_inputs, dataset.num_outputs);
             return exit_with_profile(kExitSuccess);
         }
 
         if (!cli.no_shuffle) {
             std::mt19937 rng(cli.seed);
-            std::ranges::shuffle(cfg.examples, rng);
+            std::ranges::shuffle(dataset.examples, rng);
         }
 
         SolveOptions solve_options = make_solve_options(cli, logger);
         if (cli.profile) solve_options.profile = &profile;
-        solve_options.assumptions = load_assumptions(cli, cfg, in);
+        solve_options.assumptions = load_assumptions(cli, dataset, in);
 
         if (cli.make_smt2) {
-            out << make_smt2(cfg, solve_options);
+            out << make_smt2(dataset, solve_options);
             return exit_with_profile(kExitSuccess);
         }
         if (cli.make_dimacs) {
-            out << make_dimacs(cfg, solve_options);
+            out << make_dimacs(dataset, solve_options);
             return exit_with_profile(kExitSuccess);
         }
 
-        logger.log(log_level::kResult, "Built program structure with {} instructions", cfg.instructions);
-        const SolveResult result = solve_config(cfg, solve_options);
+        logger.log(log_level::kResult, "Built program structure with {} instructions", dataset.instructions);
+        const SolveResult result = solve_dataset(dataset, solve_options);
         if (result.program.has_value()) {
             if (cli.output_blif) {
-                emit_program_blif(out, *result.program, cfg.num_inputs);
+                emit_program_blif(out, *result.program, dataset.num_inputs);
             } else {
-                emit_program(out, *result.program, cfg.num_inputs,
+                emit_program(out, *result.program, dataset.num_inputs,
                              cli.lut3_expressions ? LutTableStyle::Expression : LutTableStyle::Byte);
             }
         }

@@ -79,10 +79,10 @@ Program full_adder() {
             .outputs = {5, 8}};
 }
 
-Config adder_config(int instructions) {
-    Config cfg = build_dataset_from_config(default_dataset_config("adder"));
-    cfg.instructions = instructions;
-    return cfg;
+Dataset adder_config(int instructions) {
+    Dataset dataset = build_dataset_from_json(default_dataset_json("adder"));
+    dataset.instructions = instructions;
+    return dataset;
 }
 
 Program random_program(std::mt19937 &rng, int num_inputs, int num_outputs, int length) {
@@ -258,7 +258,7 @@ TEST_CASE("programs with lookup tables are parsed, printed, validated and evalua
     REQUIRE(parse_instruction(" LUT3( 150 , I0,I1 , T0 ) ", 2, 1) == lut(150, 1, 2, 3));
 
     // Sum and carry of the built-in adder, and of the five-gate adder.
-    const Config adder = adder_config(2);
+    const Dataset adder = adder_config(2);
     REQUIRE(verify_program(program, adder.examples, 3, 2).empty());
     REQUIRE(computes(program, truth_table(full_adder(), 3), 3));
     REQUIRE_FALSE(computes({.instrs = {lut(0x96, 1, 2, 3), lut(0xe9, 1, 2, 3)}, .outputs = {4, 5}},
@@ -512,13 +512,13 @@ TEST_CASE("the solver synthesizes lookup tables only when asked to") {
     lut_options.lut3 = true;
 
     // A full adder is two lookup tables, and not one.
-    const SolveResult adder = solve_config(adder_config(2), lut_options);
+    const SolveResult adder = solve_dataset(adder_config(2), lut_options);
     REQUIRE(adder.status == SolveStatus::Sat);
     REQUIRE(adder.mismatch_count == 0);
     REQUIRE(adder.program->instrs.size() == 2);
     REQUIRE(has_lut(*adder.program));
-    REQUIRE(solve_config(adder_config(1), lut_options).status == SolveStatus::Unsat);
-    REQUIRE(solve_config(adder_config(2), SolveOptions{}).status == SolveStatus::Unsat);
+    REQUIRE(solve_dataset(adder_config(1), lut_options).status == SolveStatus::Unsat);
+    REQUIRE(solve_dataset(adder_config(2), SolveOptions{}).status == SolveStatus::Unsat);
 
     for (int variant = 0; variant < 5; ++variant) {
         SolveOptions options = lut_options;
@@ -529,23 +529,23 @@ TEST_CASE("the solver synthesizes lookup tables only when asked to") {
         options.cegis = variant == 4;
         options.cegis_initial_size = 1;
         INFO("variant " << variant);
-        const SolveResult result = solve_config(adder_config(3), options);
+        const SolveResult result = solve_dataset(adder_config(3), options);
         REQUIRE(result.status == SolveStatus::Sat);
         REQUIRE(result.mismatch_count == 0);
         REQUIRE(computes(*result.program, truth_table(full_adder(), 3), 3));
     }
 
     // A function that is a two-input gate is reported as one.
-    Config parity;
+    Dataset parity;
     parity.num_inputs = 2;
     parity.num_outputs = 1;
     parity.instructions = 1;
     parity.examples = {make_example("00", "0"), make_example("01", "1"), make_example("10", "1"), make_example("11", "0")};
-    const SolveResult gate = solve_config(parity, lut_options);
+    const SolveResult gate = solve_dataset(parity, lut_options);
     REQUIRE(gate.status == SolveStatus::Sat);
     REQUIRE(gate.program->instrs == std::vector<Instruction>{{kOpXor, 1, 2}});
     parity.instructions = 0;
-    REQUIRE(solve_config(parity, lut_options).status == SolveStatus::Unsat);
+    REQUIRE(solve_dataset(parity, lut_options).status == SolveStatus::Unsat);
 }
 
 TEST_CASE("assumptions take lookup tables only for a lookup-table program") {
@@ -566,22 +566,22 @@ TEST_CASE("assumptions take lookup tables only for a lookup-table program") {
     options.lut3 = true;
     // The whole program: checked without the solver.
     options.assumptions = parse(adder, tables);
-    REQUIRE(solve_config(adder_config(2), options).status == SolveStatus::Sat);
+    REQUIRE(solve_dataset(adder_config(2), options).status == SolveStatus::Sat);
     options.assumptions = parse("T0: LUT3(0x96, I0, I1, I2)\nT1: LUT3(0xe9, I0, I1, I2)\nOUT0: T0\nOUT1: T1\n", tables);
-    REQUIRE(solve_config(adder_config(2), options).status == SolveStatus::Unsat);
+    REQUIRE(solve_dataset(adder_config(2), options).status == SolveStatus::Unsat);
     // A part of the program: the solver finds the rest, whatever order the assumption names the operands in.
     options.assumptions = parse("T1: LUT3(0x96, I2, I0, I1)\n", tables);
-    const SolveResult completed = solve_config(adder_config(2), options);
+    const SolveResult completed = solve_dataset(adder_config(2), options);
     REQUIRE(completed.status == SolveStatus::Sat);
     REQUIRE(completed.mismatch_count == 0);
     options.assumptions = parse("T1: LUT3(0x97, I2, I0, I1)\nT0: LUT3(0x17, I2, I0, I1)\n", tables);
-    REQUIRE(solve_config(adder_config(2), options).status == SolveStatus::Unsat);
+    REQUIRE(solve_dataset(adder_config(2), options).status == SolveStatus::Unsat);
 
     // Equal operands are nothing special to a lookup table.
     const ProgramSpec small{.num_inputs = 3, .num_outputs = 2, .program_length = 3, .lut3 = true};
     options.assumptions =
         parse("T0: LUT3(0x96, I0, I1, I2)\nT1: LUT3(0xe8, I0, I1, I2)\nT2: AND(T0, T0)\nOUT0: T2\nOUT1: T1\n", small);
-    REQUIRE(solve_config(adder_config(3), options).status == SolveStatus::Sat);
+    REQUIRE(solve_dataset(adder_config(3), options).status == SolveStatus::Sat);
 }
 
 TEST_CASE("post-processing rewrites a program into lookup tables only when asked to") {
@@ -647,7 +647,7 @@ TEST_CASE("symbolic verifier agrees with native verification on lookup-table pro
     std::mt19937 rng(4321);
     for (const char *name : {"adder", "gol", "life-compressed", "fire"}) {
         INFO(name);
-        const Config exact = build_dataset_from_config(default_dataset_config(name));
+        const Dataset exact = build_dataset_from_json(default_dataset_json(name));
         REQUIRE(exact.fully_materialized);
         SymbolicVerifier verifier(exact.quantified);
         for (int round = 0; round < 12; ++round) {
@@ -656,7 +656,7 @@ TEST_CASE("symbolic verifier agrees with native verification on lookup-table pro
             REQUIRE(wrong == !verifier.find_counterexamples(program, 1).empty());
         }
     }
-    const Config adder = adder_config(2);
+    const Dataset adder = adder_config(2);
     SymbolicVerifier verifier(adder.quantified);
     REQUIRE(verifier.find_counterexamples({.instrs = {lut(0x96, 1, 2, 3), lut(0xe8, 1, 2, 3)}, .outputs = {4, 5}})
                 .empty());

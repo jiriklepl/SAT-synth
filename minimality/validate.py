@@ -62,10 +62,10 @@ def minimum_by_encoding(table, lut3, limit, solver, workdir):
 
 
 def minimum_by_sat_synth(binary, table, lut3, limit, workdir):
-    config = workdir / "f.json"
-    write_dataset(config, table)
+    dataset = workdir / "f.json"
+    write_dataset(dataset, table)
     for m in range(limit + 1):
-        command = [binary, "--config", str(config), "--instructions", str(m), "--do-all", "--quiet"]
+        command = [binary, "--config", str(dataset), "--instructions", str(m), "--do-all", "--quiet"]
         if subprocess.run(command + (["--lut3"] if lut3 else []), capture_output=True, check=False).returncode == 0:
             return m
     return None

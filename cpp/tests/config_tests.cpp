@@ -3,7 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
-TEST_CASE("explicit configs parse and dump don't-care outputs") {
+TEST_CASE("Datasets with explicit Examples parse and dump don't-care outputs") {
     nlohmann::json raw = {
         {"num_inputs", 1},
         {"num_outputs", 1},
@@ -13,19 +13,19 @@ TEST_CASE("explicit configs parse and dump don't-care outputs") {
                      })},
     };
 
-    const Config cfg = load_explicit_examples(raw);
-    REQUIRE(cfg.num_inputs == 1);
-    REQUIRE(cfg.num_outputs == 1);
-    REQUIRE(cfg.instructions == 0);
-    REQUIRE(cfg.examples.size() == 1);
-    REQUIRE_FALSE(cfg.examples[0].output(0).has_value());
+    const Dataset dataset = load_explicit_examples(raw);
+    REQUIRE(dataset.num_inputs == 1);
+    REQUIRE(dataset.num_outputs == 1);
+    REQUIRE(dataset.instructions == 0);
+    REQUIRE(dataset.examples.size() == 1);
+    REQUIRE_FALSE(dataset.examples[0].output(0).has_value());
 
-    nlohmann::json dumped = config_to_json(cfg);
+    nlohmann::json dumped = dataset_to_json(dataset);
     REQUIRE(dumped["num_inputs"].get<int>() == 1);
     REQUIRE(dumped["examples"][0]["outputs"][0].is_null());
 }
 
-TEST_CASE("explicit config parser rejects invalid shapes and values") {
+TEST_CASE("the parser of explicit Examples rejects invalid shapes and values") {
     nlohmann::json valid = {
         {"num_inputs", 1},
         {"num_outputs", 1},
@@ -55,10 +55,11 @@ TEST_CASE("explicit config parser rejects invalid shapes and values") {
     REQUIRE_THROWS(load_explicit_examples(empty));
 }
 
-TEST_CASE("typed configs delegate to C++ dataset generation") {
-    const Config cfg = build_dataset_from_config(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}});
-    REQUIRE(cfg.num_inputs == 2);
-    REQUIRE(cfg.num_outputs == 2);
-    REQUIRE(cfg.instructions == 2);
-    REQUIRE(cfg.examples.size() == 4);
+TEST_CASE("a Dataset JSON with a type builds that built-in Dataset") {
+    const Dataset dataset =
+        build_dataset_from_json(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}});
+    REQUIRE(dataset.num_inputs == 2);
+    REQUIRE(dataset.num_outputs == 2);
+    REQUIRE(dataset.instructions == 2);
+    REQUIRE(dataset.examples.size() == 4);
 }

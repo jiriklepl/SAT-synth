@@ -47,6 +47,6 @@ struct SolveResult {
     std::size_t mismatch_count = 0;
 };
 
-SolveResult solve_config(const Config &cfg, const SolveOptions &options);
-std::string make_smt2(const Config &cfg, const SolveOptions &options);
-std::string make_dimacs(const Config &cfg, const SolveOptions &options);
+SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options);
+std::string make_smt2(const Dataset &dataset, const SolveOptions &options);
+std::string make_dimacs(const Dataset &dataset, const SolveOptions &options);

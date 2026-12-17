@@ -12,7 +12,7 @@
 
 void require_throws_message(const nlohmann::json &config, const std::string &message) {
     try {
-        (void)build_dataset_from_config(config);
+        (void)build_dataset_from_json(config);
     } catch (const std::exception &exc) {
         REQUIRE(std::string(exc.what()) == message);
         return;
@@ -31,38 +31,39 @@ TEST_CASE("available datasets include the expected built-ins") {
 }
 
 TEST_CASE("built-in datasets generate expected basic shapes") {
-    const Config adder = build_dataset_from_config(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}});
+    const Dataset adder =
+        build_dataset_from_json(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}});
     REQUIRE(adder.num_inputs == 2);
     REQUIRE(adder.num_outputs == 2);
     REQUIRE(adder.instructions == 2);
     REQUIRE(adder.examples.size() == 4);
 
-    const Config traffic = build_dataset_from_config(default_dataset_config("traffic"));
+    const Dataset traffic = build_dataset_from_json(default_dataset_json("traffic"));
     REQUIRE(traffic.num_inputs == 7);
     REQUIRE(traffic.num_outputs == 2);
     REQUIRE(traffic.examples.size() == 54);
 
-    const Config life_compressed = build_dataset_from_config(default_dataset_config("life-compressed"));
+    const Dataset life_compressed = build_dataset_from_json(default_dataset_json("life-compressed"));
     REQUIRE(life_compressed.num_inputs == 7);
     REQUIRE(life_compressed.num_outputs == 1);
     REQUIRE(life_compressed.examples.size() == 96);
 }
 
 TEST_CASE("dataset generator rejects unknown datasets") {
-    REQUIRE_THROWS(default_dataset_config("missing"));
-    REQUIRE_THROWS(build_dataset_from_config(nlohmann::json{{"type", "missing"}}));
+    REQUIRE_THROWS(default_dataset_json("missing"));
+    REQUIRE_THROWS(build_dataset_from_json(nlohmann::json{{"type", "missing"}}));
 }
 
 TEST_CASE("max_examples does not sample a dataset") {
     // Large domains are checked symbolically instead, so every dataset keeps its whole domain.
-    nlohmann::json life_config = default_dataset_config("life");
+    nlohmann::json life_config = default_dataset_json("life");
     life_config["life"] = {{"max_examples", 4}, {"seed", 0}};
-    const Config life = build_dataset_from_config(life_config);
+    const Dataset life = build_dataset_from_json(life_config);
     REQUIRE(life.examples.size() == 512);
 }
 
 TEST_CASE("specific dataset rows match documented rules") {
-    const Config adder = build_dataset_from_config(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}});
+    const Dataset adder = build_dataset_from_json(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}});
     REQUIRE_FALSE(adder.examples[0].input(0));
     REQUIRE_FALSE(adder.examples[0].input(1));
     REQUIRE(adder.examples[0].output_count() == 2);
@@ -73,7 +74,7 @@ TEST_CASE("specific dataset rows match documented rules") {
     REQUIRE(adder.examples[3].output(0) == false);
     REQUIRE(adder.examples[3].output(1) == true);
 
-    const Config critters = build_dataset_from_config(default_dataset_config("critters"));
+    const Dataset critters = build_dataset_from_json(default_dataset_json("critters"));
     REQUIRE_FALSE(critters.examples.front().input(0));
     REQUIRE_FALSE(critters.examples.front().input(1));
     REQUIRE_FALSE(critters.examples.front().input(2));
@@ -85,7 +86,7 @@ TEST_CASE("specific dataset rows match documented rules") {
 }
 
 TEST_CASE("compact deterministic parametric datasets are supported") {
-    const Config excitable = build_dataset_from_config(nlohmann::json{
+    const Dataset excitable = build_dataset_from_json(nlohmann::json{
         {"type", "excitable"},
         {"instructions", 32},
         {"excitable", {{"states", 3}}},
@@ -94,7 +95,7 @@ TEST_CASE("compact deterministic parametric datasets are supported") {
     REQUIRE(excitable.num_outputs == 2);
     REQUIRE(excitable.examples.size() == 19683);
 
-    const Config cyclic = build_dataset_from_config(nlohmann::json{
+    const Dataset cyclic = build_dataset_from_json(nlohmann::json{
         {"type", "cyclic"},
         {"instructions", 48},
         {"cyclic", {{"states", 3}}},
@@ -103,7 +104,7 @@ TEST_CASE("compact deterministic parametric datasets are supported") {
     REQUIRE(cyclic.num_outputs == 2);
     REQUIRE(cyclic.examples.size() == 19683);
 
-    const Config excitable_compressed = build_dataset_from_config(nlohmann::json{
+    const Dataset excitable_compressed = build_dataset_from_json(nlohmann::json{
         {"type", "excitable-compressed"},
         {"instructions", 12},
         {"excitable-compressed", {{"states", 3}}},
@@ -112,7 +113,7 @@ TEST_CASE("compact deterministic parametric datasets are supported") {
     REQUIRE(excitable_compressed.num_outputs == 2);
     REQUIRE(excitable_compressed.examples.size() == 144);
 
-    const Config cyclic_compressed = build_dataset_from_config(nlohmann::json{
+    const Dataset cyclic_compressed = build_dataset_from_json(nlohmann::json{
         {"type", "cyclic-compressed"},
         {"instructions", 18},
         {"cyclic-compressed", {{"states", 3}}},
@@ -136,7 +137,7 @@ TEST_CASE("declarative quantified dataset specs and parameter constraints are ev
         },
         "cyclic.states must be at least 2");
 
-    const Config inline_quantified = build_dataset_from_config(nlohmann::json{
+    const Dataset inline_quantified = build_dataset_from_json(nlohmann::json{
         {"instructions", 3},
         {"num_inputs", 2},
         {"num_outputs", 1},
@@ -205,22 +206,22 @@ TEST_CASE("expression parser and native evaluator cover all operators and built-
          }},
     };
 
-    const Config cfg = build_dataset_from_config(spec);
-    REQUIRE(cfg.instructions == 4);
-    REQUIRE(cfg.num_inputs == 4);
-    REQUIRE(cfg.num_outputs == 12);
+    const Dataset dataset = build_dataset_from_json(spec);
+    REQUIRE(dataset.instructions == 4);
+    REQUIRE(dataset.num_inputs == 4);
+    REQUIRE(dataset.num_outputs == 12);
     // Total domain is 2 * 2 * 2 = 8, minus 1 filtered by `where` = 7
-    REQUIRE(cfg.examples.size() == 7);
+    REQUIRE(dataset.examples.size() == 7);
     // First row: a=1, cells=(0, 0) -> a==1 so output 9 is null (don't care), output 10 is false
-    REQUIRE_FALSE(cfg.examples.front().output(9).has_value());
-    REQUIRE(cfg.examples.front().output(10) == false);
+    REQUIRE_FALSE(dataset.examples.front().output(9).has_value());
+    REQUIRE(dataset.examples.front().output(10) == false);
 }
 
-TEST_CASE("expression parser and dataset compiler reject invalid expressions and configs") {
+TEST_CASE("expression parser and dataset compiler reject invalid expressions and Dataset JSON") {
     // Unknown dataset or path traversal
-    REQUIRE_THROWS(build_dataset_from_config(nlohmann::json{{"type", "../adder"}}));
-    REQUIRE_THROWS(build_dataset_from_config(nlohmann::json{{"type", "a/b"}}));
-    REQUIRE_THROWS(build_dataset_from_config(nlohmann::json::object()));
+    REQUIRE_THROWS(build_dataset_from_json(nlohmann::json{{"type", "../adder"}}));
+    REQUIRE_THROWS(build_dataset_from_json(nlohmann::json{{"type", "a/b"}}));
+    REQUIRE_THROWS(build_dataset_from_json(nlohmann::json::object()));
 
     auto base_spec = []() -> nlohmann::json {
         return {
@@ -237,7 +238,7 @@ TEST_CASE("expression parser and dataset compiler reject invalid expressions and
     {
         nlohmann::json s = base_spec();
         s["let"] = {{"x", "y + 1"}, {"y", "x + 1"}};
-        REQUIRE_THROWS(build_dataset_from_config(s));
+        REQUIRE_THROWS(build_dataset_from_json(s));
     }
 
     // Cyclic let_row
@@ -245,7 +246,7 @@ TEST_CASE("expression parser and dataset compiler reject invalid expressions and
         nlohmann::json s = base_spec();
         s["let_row"] = {{"x", "y + 1"}, {"y", "x + 1"}};
         s["outputs"] = {"bit(x)"};
-        REQUIRE_THROWS(build_dataset_from_config(s));
+        REQUIRE_THROWS(build_dataset_from_json(s));
     }
 
     // Division by zero and modulo by zero
@@ -264,22 +265,22 @@ TEST_CASE("expression parser and dataset compiler reject invalid expressions and
     {
         nlohmann::json s = base_spec();
         s["outputs"] = {"bit(unknown_var)"};
-        REQUIRE_THROWS(build_dataset_from_config(s));
+        REQUIRE_THROWS(build_dataset_from_json(s));
     }
     {
         nlohmann::json s = base_spec();
         s["outputs"] = {"bit(unknown_tuple[0])"};
-        REQUIRE_THROWS(build_dataset_from_config(s));
+        REQUIRE_THROWS(build_dataset_from_json(s));
     }
     {
         nlohmann::json s = base_spec();
         s["outputs"] = {"bit(unknown_fn(a))"};
-        REQUIRE_THROWS(build_dataset_from_config(s));
+        REQUIRE_THROWS(build_dataset_from_json(s));
     }
     {
         nlohmann::json s = base_spec();
         s["outputs"] = {"bit(a) trailing"};
-        REQUIRE_THROWS(build_dataset_from_config(s));
+        REQUIRE_THROWS(build_dataset_from_json(s));
     }
 
     // Tuple index out of bounds
@@ -351,9 +352,9 @@ TEST_CASE("dataset expressions use wrapping 64-bit arithmetic with total shifts"
     };
     for (const std::string &truth : truths) spec["outputs"].push_back("bit(" + truth + ")");
 
-    const Config cfg = build_dataset_from_config(spec);
-    REQUIRE(cfg.examples.size() == 2);
-    for (const Example &example : cfg.examples) {
+    const Dataset dataset = build_dataset_from_json(spec);
+    REQUIRE(dataset.examples.size() == 2);
+    for (const Example &example : dataset.examples) {
         for (std::size_t idx = 0; idx < truths.size(); ++idx) {
             INFO(truths[idx]);
             REQUIRE(example.output(idx) == true);
@@ -371,8 +372,8 @@ TEST_CASE("bits() wider than a scalar repeats the sign bit") {
         {"inputs", {"bit(a)"}},
         {"outputs", {"bits(1, 70)", "bits(0 - 2, 70)"}},
     };
-    const Config cfg = build_dataset_from_config(spec);
-    for (const Example &example : cfg.examples) {
+    const Dataset dataset = build_dataset_from_json(spec);
+    for (const Example &example : dataset.examples) {
         for (std::size_t bit = 0; bit < width; ++bit) {
             REQUIRE(example.output(bit) == (bit == 0));
             REQUIRE(example.output(width + bit) == (bit != 0));

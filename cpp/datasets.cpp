@@ -530,8 +530,8 @@ private:
     }
 };
 
-const nlohmann::json *lookup_dotted_path(const nlohmann::json &cfg, std::string_view dotted_path) {
-    const nlohmann::json *curr = &cfg;
+const nlohmann::json *lookup_dotted_path(const nlohmann::json &root, std::string_view dotted_path) {
+    const nlohmann::json *curr = &root;
     std::size_t start = 0;
     while (start <= dotted_path.size()) {
         const std::size_t dot = dotted_path.find('.', start);
@@ -549,16 +549,16 @@ const nlohmann::json *lookup_dotted_path(const nlohmann::json &cfg, std::string_
     return nullptr;
 }
 
-std::int64_t read_param_value(const nlohmann::json &runtime_cfg, const nlohmann::json &param_def) {
+std::int64_t read_param_value(const nlohmann::json &description, const nlohmann::json &param_def) {
     const nlohmann::json &default_val = param_def.at("default");
     const nlohmann::json *found = nullptr;
     if (param_def.contains("path")) {
         const nlohmann::json &path_spec = param_def.at("path");
         if (path_spec.is_string()) {
-            found = lookup_dotted_path(runtime_cfg, path_spec.get<std::string>());
+            found = lookup_dotted_path(description, path_spec.get<std::string>());
         } else if (path_spec.is_array()) {
             for (const auto &candidate : path_spec) {
-                found = lookup_dotted_path(runtime_cfg, candidate.get<std::string>());
+                found = lookup_dotted_path(description, candidate.get<std::string>());
                 if (found != nullptr) {
                     break;
                 }
@@ -599,14 +599,14 @@ std::size_t saturating_mul(std::size_t lhs, std::size_t rhs) {
     return lhs * rhs;
 }
 
-std::shared_ptr<QuantifiedSpec> compile_dataset_spec(const nlohmann::json &spec, const nlohmann::json &runtime_cfg) {
+std::shared_ptr<QuantifiedSpec> compile_dataset_spec(const nlohmann::json &spec, const nlohmann::json &description) {
     auto compiled = std::make_shared<QuantifiedSpec>();
     EvalEnv &env = compiled->env;
 
     if (spec.contains("params")) {
         for (const auto &[name, param_def] : spec.at("params").items()) {
             const std::size_t slot = env.ensure_scalar_slot(name);
-            env.scalars[slot] = read_param_value(runtime_cfg, param_def);
+            env.scalars[slot] = read_param_value(description, param_def);
         }
     }
 
@@ -651,7 +651,7 @@ std::shared_ptr<QuantifiedSpec> compile_dataset_spec(const nlohmann::json &spec,
             ExprParser parser(node.get<std::string>(), resolve_static_var, no_tuples);
             return eval_scalar(*parser.parse(), env);
         }
-        throw std::runtime_error("Expected integer, boolean, or expression string in dataset config");
+        throw std::runtime_error("Expected integer, boolean, or expression string in the Dataset JSON");
     };
 
     if (spec.contains("constraints")) {
@@ -666,8 +666,8 @@ std::shared_ptr<QuantifiedSpec> compile_dataset_spec(const nlohmann::json &spec,
     compiled->num_outputs = static_cast<int>(eval_static_expr(spec.at("num_outputs")));
     const int default_instructions =
         spec.contains("instructions") ? static_cast<int>(eval_static_expr(spec.at("instructions"))) : kDefaultProgramLength;
-    compiled->instructions = runtime_cfg.contains("instructions")
-                                 ? static_cast<int>(eval_static_expr(runtime_cfg.at("instructions")))
+    compiled->instructions = description.contains("instructions")
+                                 ? static_cast<int>(eval_static_expr(description.at("instructions")))
                                  : default_instructions;
 
     if (spec.contains("forall")) {
@@ -846,12 +846,12 @@ std::vector<std::string> available_dataset_names() {
     return names;
 }
 
-nlohmann::json default_dataset_config(const std::string &name) {
+nlohmann::json default_dataset_json(const std::string &name) {
     const nlohmann::json spec = load_dataset_spec(name);
-    nlohmann::json cfg = spec.value("defaults", nlohmann::json::object());
-    cfg["type"] = name;
-    cfg["instructions"] = spec.value("instructions", kDefaultProgramLength);
-    return cfg;
+    nlohmann::json description = spec.value("defaults", nlohmann::json::object());
+    description["type"] = name;
+    description["instructions"] = spec.value("instructions", kDefaultProgramLength);
+    return description;
 }
 
 std::int64_t evaluate_scalar(const Expr &expr, const EvalEnv &env) {
@@ -989,20 +989,20 @@ std::vector<Example> seed_basis(const QuantifiedSpec &spec, std::size_t count, u
     return basis;
 }
 
-Config build_dataset_from_config(const nlohmann::json &cfg, const DatasetLoadOptions &options) {
+Dataset build_dataset_from_json(const nlohmann::json &description, const DatasetLoadOptions &options) {
     nlohmann::json spec;
-    if (cfg.contains("forall")) {
-        spec = cfg;
+    if (description.contains("forall")) {
+        spec = description;
     } else {
-        if (!cfg.contains("type")) {
-            throw std::runtime_error("dataset config without examples must contain a type");
+        if (!description.contains("type")) {
+            throw std::runtime_error("a Dataset JSON without examples must contain a type");
         }
-        const std::string name = cfg.at("type").get<std::string>();
+        const std::string name = description.at("type").get<std::string>();
         spec = load_dataset_spec(name);
     }
 
-    const std::shared_ptr<QuantifiedSpec> compiled = compile_dataset_spec(spec, cfg);
-    Config dataset {
+    const std::shared_ptr<QuantifiedSpec> compiled = compile_dataset_spec(spec, description);
+    Dataset dataset{
         .examples = {},
         .num_inputs = compiled->num_inputs,
         .num_outputs = compiled->num_outputs,

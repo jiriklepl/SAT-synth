@@ -34,7 +34,7 @@ constexpr std::size_t kDefaultMaxMaterializedExamples = 65536;
 constexpr std::size_t kExportMaxMaterializedExamples = std::size_t{1} << 22U;
 constexpr std::size_t kDefaultBasisSize = 64;
 
-struct Config {
+struct Dataset {
     // Complete truth table when `fully_materialized`; otherwise a seed basis of valid examples.
     std::vector<Example> examples;
     int num_inputs = 0;
@@ -54,8 +54,8 @@ struct DatasetLoadOptions {
 };
 
 std::vector<std::string> available_dataset_names();
-nlohmann::json default_dataset_config(const std::string &name);
-Config build_dataset_from_config(const nlohmann::json &cfg, const DatasetLoadOptions &options = {});
+nlohmann::json default_dataset_json(const std::string &name);
+Dataset build_dataset_from_json(const nlohmann::json &description, const DatasetLoadOptions &options = {});
 
 // An example spelled as bit strings read from left to right: character `i` of `inputs` is input `i`, and likewise for
 // `outputs`. A '1' in `dont_care` marks the output at that position as a don't-care; without it every output counts.

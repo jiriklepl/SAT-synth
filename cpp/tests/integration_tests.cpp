@@ -143,7 +143,7 @@ TEST_CASE("CLI solves XOR with CEGIS") {
                       {"--cegis", "--cegis-initial-size", "1", "--cegis-counterexamples", "1", "--no-shuffle"});
 }
 
-TEST_CASE("CLI solves don't-care output config") {
+TEST_CASE("CLI solves a Dataset with don't-care outputs") {
     const json config = {
         {"num_inputs", 1},
         {"num_outputs", 1},
@@ -187,16 +187,16 @@ TEST_CASE("CLI UNSAT returns non-zero exit code") {
     REQUIRE(res.returncode != 0);
 }
 
-TEST_CASE("CLI solves generated adder config and built-in dataset") {
+TEST_CASE("CLI solves the adder given by type and as a built-in Dataset") {
     const json config = {{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}};
-    const Config expected_cfg = build_dataset_from_config(config);
+    const Dataset expected = build_dataset_from_json(config);
     const CliRunResult res = invoke_cli_config(config, {"--no-shuffle"});
     INFO("stderr: " << res.stderr_text);
     REQUIRE(res.returncode == 0);
-    const Program prog = parse_emitted_program(res.stdout_text, expected_cfg.num_inputs, expected_cfg.num_outputs);
-    REQUIRE(verify_program(prog, expected_cfg.examples, expected_cfg.num_inputs, expected_cfg.num_outputs).empty());
+    const Program prog = parse_emitted_program(res.stdout_text, expected.num_inputs, expected.num_outputs);
+    REQUIRE(verify_program(prog, expected.examples, expected.num_inputs, expected.num_outputs).empty());
 
-    const Config builtin_adder = build_dataset_from_config(default_dataset_config("adder"));
+    const Dataset builtin_adder = build_dataset_from_json(default_dataset_json("adder"));
     const CliRunResult dataset_res = invoke_cli_args(
         {"--dataset", "adder", "--cegis", "--cegis-initial-size", "2", "--cegis-counterexamples", "2", "--no-shuffle"});
     INFO("stderr: " << dataset_res.stderr_text);
@@ -447,7 +447,7 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
         const CliRunResult verb_res = invoke_cli_config(
             xor1, {"-v", "--cegis", "--cegis-initial-size", "1", "--cegis-counterexamples", "1", "--no-shuffle"});
         REQUIRE(verb_res.returncode == 0);
-        REQUIRE(verb_res.stderr_text.contains("Loaded configuration with 4 examples"));
+        REQUIRE(verb_res.stderr_text.contains("Loaded Dataset with 4 Examples, 2 Inputs, 1 Outputs"));
         REQUIRE(verb_res.stderr_text.contains("Solving with solver="));
         REQUIRE(verb_res.stderr_text.contains("CEGIS starting with 1/4 examples"));
         REQUIRE(verb_res.stderr_text.contains("CEGIS added "));
@@ -473,7 +473,7 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
     }
 
     SECTION("symbolic CEGIS and post-processing via --max-materialized-examples") {
-        const Config full_adder = build_dataset_from_config(default_dataset_config("adder"));
+        const Dataset full_adder = build_dataset_from_json(default_dataset_json("adder"));
         const CliRunResult res = invoke_cli_args({
             "--dataset",
             "adder",

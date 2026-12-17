@@ -55,24 +55,24 @@ Program random_program(std::mt19937 &rng, int num_inputs, int num_outputs, int l
 TEST_CASE("huge quantified domains are not unrolled") {
     const auto start = std::chrono::steady_clock::now();
     for (const char *name : {"excitable", "cyclic"}) {
-        const Config cfg = build_dataset_from_config(default_dataset_config(name));
-        REQUIRE_FALSE(cfg.fully_materialized);
-        REQUIRE(cfg.quantified != nullptr);
-        REQUIRE(cfg.domain_size > kDefaultMaxMaterializedExamples);
-        REQUIRE(cfg.examples.size() <= kDefaultBasisSize);
-        REQUIRE_FALSE(cfg.examples.empty());
+        const Dataset dataset = build_dataset_from_json(default_dataset_json(name));
+        REQUIRE_FALSE(dataset.fully_materialized);
+        REQUIRE(dataset.quantified != nullptr);
+        REQUIRE(dataset.domain_size > kDefaultMaxMaterializedExamples);
+        REQUIRE(dataset.examples.size() <= kDefaultBasisSize);
+        REQUIRE_FALSE(dataset.examples.empty());
     }
     REQUIRE(std::chrono::steady_clock::now() - start < std::chrono::seconds(5));
 
-    const Config cyclic = build_dataset_from_config(default_dataset_config("cyclic"));
+    const Dataset cyclic = build_dataset_from_json(default_dataset_json("cyclic"));
     REQUIRE(cyclic.domain_size == 35184372088832ULL);  // 32^9
 }
 
 TEST_CASE("small quantified domains stay materialized") {
-    const Config cfg = build_dataset_from_config(default_dataset_config("life"));
-    REQUIRE(cfg.fully_materialized);
-    REQUIRE(cfg.examples.size() == 512);
-    REQUIRE(cfg.domain_size == 512);
+    const Dataset dataset = build_dataset_from_json(default_dataset_json("life"));
+    REQUIRE(dataset.fully_materialized);
+    REQUIRE(dataset.examples.size() == 512);
+    REQUIRE(dataset.domain_size == 512);
 }
 
 TEST_CASE("seeded basis is deterministic and consists of valid rows") {
@@ -80,8 +80,8 @@ TEST_CASE("seeded basis is deterministic and consists of valid rows") {
     options.max_materialized_examples = 0;
     options.basis_size = 32;
     options.seed = 7;
-    const Config first = build_dataset_from_config(default_dataset_config("excitable"), options);
-    const Config second = build_dataset_from_config(default_dataset_config("excitable"), options);
+    const Dataset first = build_dataset_from_json(default_dataset_json("excitable"), options);
+    const Dataset second = build_dataset_from_json(default_dataset_json("excitable"), options);
     REQUIRE(first.examples.size() == 32);
     REQUIRE(first.examples.size() == second.examples.size());
     for (std::size_t idx = 0; idx < first.examples.size(); ++idx) {
@@ -95,7 +95,7 @@ TEST_CASE("symbolic verifier agrees with native verification on random programs"
     for (const char *name : {"adder", "gol", "gol1", "gol2", "sloppy-adder", "sloppy-adder3", "life", "life-compressed",
                              "maze", "brian", "fire", "wire-compressed", "critters", "traffic"}) {
         INFO(name);
-        const Config exact = build_dataset_from_config(default_dataset_config(name));
+        const Dataset exact = build_dataset_from_json(default_dataset_json(name));
         REQUIRE(exact.fully_materialized);
         SymbolicVerifier verifier(exact.quantified);
         for (int round = 0; round < 12; ++round) {
@@ -117,35 +117,35 @@ TEST_CASE("symbolic verifier agrees with native verification on random programs"
 TEST_CASE("symbolic verifier handles the full excitable and wire domains") {
     for (const char *name : {"excitable", "wire", "cyclic"}) {
         INFO(name);
-        const Config cfg = build_dataset_from_config(default_dataset_config(name), force_symbolic());
-        REQUIRE_FALSE(cfg.fully_materialized);
-        SymbolicVerifier verifier(cfg.quantified);
+        const Dataset dataset = build_dataset_from_json(default_dataset_json(name), force_symbolic());
+        REQUIRE_FALSE(dataset.fully_materialized);
+        SymbolicVerifier verifier(dataset.quantified);
         std::mt19937 rng(99);
-        const Program program = random_program(rng, cfg.num_inputs, cfg.num_outputs, 4);
+        const Program program = random_program(rng, dataset.num_inputs, dataset.num_outputs, 4);
         const std::vector<Example> counterexamples = verifier.find_counterexamples(program, 2);
         REQUIRE_FALSE(counterexamples.empty());
-        REQUIRE(counterexamples.front().input_count() == static_cast<std::size_t>(cfg.num_inputs));
+        REQUIRE(counterexamples.front().input_count() == static_cast<std::size_t>(dataset.num_inputs));
     }
 }
 
 TEST_CASE("symbolic CEGIS solves a quantified spec without unrolling it") {
-    const Config cfg = build_dataset_from_config(xor_spec(1), force_symbolic());
-    REQUIRE_FALSE(cfg.fully_materialized);
-    REQUIRE(cfg.examples.size() <= 2);
+    const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+    REQUIRE_FALSE(dataset.fully_materialized);
+    REQUIRE(dataset.examples.size() <= 2);
 
     SolveOptions options;
-    const SolveResult result = solve_config(cfg, options);
+    const SolveResult result = solve_dataset(dataset, options);
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(result.mismatch_count == 0);
     REQUIRE(result.program.has_value());
 
-    SymbolicVerifier verifier(cfg.quantified);
+    SymbolicVerifier verifier(dataset.quantified);
     REQUIRE(verifier.find_counterexamples(*result.program).empty());
 }
 
 TEST_CASE("symbolic CEGIS reports unsatisfiable quantified specs") {
-    const Config cfg = build_dataset_from_config(xor_spec(0), force_symbolic());
-    const SolveResult result = solve_config(cfg, SolveOptions{});
+    const Dataset dataset = build_dataset_from_json(xor_spec(0), force_symbolic());
+    const SolveResult result = solve_dataset(dataset, SolveOptions{});
     REQUIRE(result.status == SolveStatus::Unsat);
 }
 
@@ -161,27 +161,27 @@ TEST_CASE("symbolic CEGIS honours null don't-care outputs") {
         {"inputs", {"bit(a)", "bit(b)"}},
         {"outputs", {"a == 0 ? bit(b) : null"}},
     };
-    const Config cfg = build_dataset_from_config(spec, force_symbolic());
-    const SolveResult result = solve_config(cfg, SolveOptions{});
+    const Dataset dataset = build_dataset_from_json(spec, force_symbolic());
+    const SolveResult result = solve_dataset(dataset, SolveOptions{});
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(result.program->outputs.front() == input_source(1));
 }
 
 TEST_CASE("post-processing under a symbolic spec only returns proven programs") {
-    const Config cfg = build_dataset_from_config(xor_spec(3), force_symbolic());
+    const Dataset dataset = build_dataset_from_json(xor_spec(3), force_symbolic());
     SolveOptions options;
     options.postprocess.enabled = true;
     options.postprocess.beam_width = 2;
-    const SolveResult result = solve_config(cfg, options);
+    const SolveResult result = solve_dataset(dataset, options);
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(result.program->instrs.size() == 1);
 
-    SymbolicVerifier verifier(cfg.quantified);
+    SymbolicVerifier verifier(dataset.quantified);
     REQUIRE(verifier.find_counterexamples(*result.program).empty());
 }
 
 TEST_CASE("PackedMask push_back and PackedExamples append_example match full packing across word boundaries") {
-    const Config exact = build_dataset_from_config(default_dataset_config("life"));
+    const Dataset exact = build_dataset_from_json(default_dataset_json("life"));
     REQUIRE(exact.examples.size() == 512);
     const PackedExamples full = pack_examples(exact.examples, exact.num_inputs, exact.num_outputs);
 
@@ -214,26 +214,26 @@ TEST_CASE("end-to-end symbolic synthesis and post-processing match full truth ta
     sym_opts.basis_size = 2;
     sym_opts.seed = 42;
 
-    nlohmann::json adder = default_dataset_config("adder");
+    nlohmann::json adder = default_dataset_json("adder");
     adder["instructions"] = 6;  // slightly non-minimal to exercise post-processing
 
-    nlohmann::json sloppy = default_dataset_config("sloppy-adder");
+    nlohmann::json sloppy = default_dataset_json("sloppy-adder");
     sloppy["instructions"] = 8;
 
-    nlohmann::json gol1 = default_dataset_config("gol1");
+    nlohmann::json gol1 = default_dataset_json("gol1");
 
     for (const nlohmann::json &spec_cfg : {adder, sloppy, gol1}) {
-        const Config exact = build_dataset_from_config(spec_cfg);
+        const Dataset exact = build_dataset_from_json(spec_cfg);
         REQUIRE(exact.fully_materialized);
 
-        const Config symbolic = build_dataset_from_config(spec_cfg, sym_opts);
+        const Dataset symbolic = build_dataset_from_json(spec_cfg, sym_opts);
         REQUIRE_FALSE(symbolic.fully_materialized);
         REQUIRE(symbolic.examples.size() == 2);
 
         SolveOptions options;
         options.postprocess.enabled = true;
         options.postprocess.beam_width = 2;
-        const SolveResult result = solve_config(symbolic, options);
+        const SolveResult result = solve_dataset(symbolic, options);
         REQUIRE(result.status == SolveStatus::Sat);
         REQUIRE(result.mismatch_count == 0);
         REQUIRE(result.program.has_value());
@@ -258,8 +258,8 @@ TEST_CASE("local window SAT resynthesis refines against symbolic counterexamples
     DatasetLoadOptions sym_opts;
     sym_opts.max_materialized_examples = 0;
     sym_opts.basis_size = 1;
-    const Config symbolic = build_dataset_from_config(spec, sym_opts);
-    const Config exact = build_dataset_from_config(spec);
+    const Dataset symbolic = build_dataset_from_json(spec, sym_opts);
+    const Dataset exact = build_dataset_from_json(spec);
 
     // Non-minimal 4-instruction program computing I0 ^ I1 ^ I2 with a redundant window:
     // T0 = XOR(I0, I1), T1 = XOR(T0, 1), T2 = XOR(T1, 1), T3 = XOR(T2, I2), OUT0 = T3
@@ -285,12 +285,12 @@ TEST_CASE("local window SAT resynthesis refines against symbolic counterexamples
 }
 
 TEST_CASE("symbolic datasets reject operations that need every row") {
-    const Config cfg = build_dataset_from_config(xor_spec(1), force_symbolic());
-    REQUIRE_THROWS(make_smt2(cfg, SolveOptions{}));
-    REQUIRE_THROWS(make_dimacs(cfg, SolveOptions{}));
+    const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+    REQUIRE_THROWS(make_smt2(dataset, SolveOptions{}));
+    REQUIRE_THROWS(make_dimacs(dataset, SolveOptions{}));
     SolveOptions do_all;
     do_all.do_all = true;
-    REQUIRE_THROWS(solve_config(cfg, do_all));
+    REQUIRE_THROWS(solve_dataset(dataset, do_all));
 }
 
 TEST_CASE("symbolic lowering matches native evaluation across all scalar and boolean operators") {
@@ -358,7 +358,7 @@ TEST_CASE("symbolic lowering matches native evaluation across all scalar and boo
          }},
     };
 
-    const Config exact = build_dataset_from_config(spec);
+    const Dataset exact = build_dataset_from_json(spec);
     REQUIRE(exact.fully_materialized);
     REQUIRE(exact.examples.size() == (4 * 4 - 1) * 3 * 4 * 4);
 
@@ -381,16 +381,16 @@ TEST_CASE("symbolic lowering matches native evaluation across all scalar and boo
 
 TEST_CASE("symbolic verifier handles empty quantifier domains") {
     {
-        const Config cfg = build_dataset_from_config(xor_spec(1), force_symbolic());
-        auto empty_range = std::const_pointer_cast<QuantifiedSpec>(cfg.quantified);
+        const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+        auto empty_range = std::const_pointer_cast<QuantifiedSpec>(dataset.quantified);
         empty_range->quantifiers[0].spec = Quantifier::Range{.slot = 0, .start = 3, .end = 3};
         SymbolicVerifier range_verifier(empty_range);
         Program p{.instrs = {}, .outputs = {kSourceConstantOne}};
         REQUIRE(range_verifier.find_counterexamples(p).empty());
     }
     {
-        const Config cfg = build_dataset_from_config(xor_spec(1), force_symbolic());
-        auto empty_values = std::const_pointer_cast<QuantifiedSpec>(cfg.quantified);
+        const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+        auto empty_values = std::const_pointer_cast<QuantifiedSpec>(dataset.quantified);
         empty_values->quantifiers[0].spec = Quantifier::Values{.slot = 0, .values = {}};
         SymbolicVerifier values_verifier(empty_values);
         Program p{.instrs = {}, .outputs = {kSourceConstantOne}};
@@ -402,24 +402,24 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
     REQUIRE_THROWS_AS(SymbolicVerifier(nullptr), std::invalid_argument);
 
     {
-        const Config cfg = build_dataset_from_config(xor_spec(1), force_symbolic());
-        auto neg_range = std::const_pointer_cast<QuantifiedSpec>(cfg.quantified);
+        const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+        auto neg_range = std::const_pointer_cast<QuantifiedSpec>(dataset.quantified);
         neg_range->quantifiers[0].spec = Quantifier::Range{.slot = 0, .start = -1, .end = 2};
         REQUIRE_THROWS(SymbolicVerifier(neg_range));
     }
     {
-        const Config cfg = build_dataset_from_config(xor_spec(1), force_symbolic());
-        auto huge_range = std::const_pointer_cast<QuantifiedSpec>(cfg.quantified);
+        const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+        auto huge_range = std::const_pointer_cast<QuantifiedSpec>(dataset.quantified);
         huge_range->quantifiers[0].spec = Quantifier::Range{.slot = 0, .start = 0, .end = (std::int64_t{1} << 30) + 1};
         REQUIRE_THROWS(SymbolicVerifier(huge_range));
     }
     {
-        const Config cfg = build_dataset_from_config(xor_spec(1), force_symbolic());
-        auto neg_values = std::const_pointer_cast<QuantifiedSpec>(cfg.quantified);
+        const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+        auto neg_values = std::const_pointer_cast<QuantifiedSpec>(dataset.quantified);
         neg_values->quantifiers[0].spec = Quantifier::Values{.slot = 0, .values = {0, -1}};
         REQUIRE_THROWS(SymbolicVerifier(neg_values));
     }
-    const Config base = build_dataset_from_config(xor_spec(1), force_symbolic());
+    const Dataset base = build_dataset_from_json(xor_spec(1), force_symbolic());
 
     // Dynamic required_bits() must be rejected by SymbolicVerifier
     {
@@ -431,8 +431,8 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
             {"inputs", {"bit(a)"}},
             {"outputs", {"bit(required_bits(a))"}},
         };
-        const Config cfg = build_dataset_from_config(bad_req_bits, force_symbolic());
-        REQUIRE_THROWS(SymbolicVerifier(cfg.quantified));
+        const Dataset dataset = build_dataset_from_json(bad_req_bits, force_symbolic());
+        REQUIRE_THROWS(SymbolicVerifier(dataset.quantified));
     }
 
     // Dynamic count() start index must be rejected by SymbolicVerifier
@@ -449,8 +449,8 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
             {"inputs", {"state_bits(cells, 1)"}},
             {"outputs", {"bit(count(cells, 1, a))"}},
         };
-        const Config cfg = build_dataset_from_config(bad_count_start, force_symbolic());
-        REQUIRE_THROWS(SymbolicVerifier(cfg.quantified));
+        const Dataset dataset = build_dataset_from_json(bad_count_start, force_symbolic());
+        REQUIRE_THROWS(SymbolicVerifier(dataset.quantified));
     }
 
     // Dynamic bits() width must be rejected by SymbolicVerifier
@@ -463,8 +463,8 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
             {"inputs", {"bit(a)"}},
             {"outputs", {"bits(a, a)"}},
         };
-        const Config cfg = build_dataset_from_config(bad_bits_width, force_symbolic());
-        REQUIRE_THROWS(SymbolicVerifier(cfg.quantified));
+        const Dataset dataset = build_dataset_from_json(bad_bits_width, force_symbolic());
+        REQUIRE_THROWS(SymbolicVerifier(dataset.quantified));
     }
 
     // Mismatched ternary emitter branch widths must be rejected by SymbolicVerifier
@@ -481,8 +481,8 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
         DatasetLoadOptions opts;
         opts.max_materialized_examples = 0;
         opts.basis_size = 1;
-        const Config cfg = build_dataset_from_config(bad_ternary_emit, opts);
-        REQUIRE_THROWS(SymbolicVerifier(cfg.quantified));
+        const Dataset dataset = build_dataset_from_json(bad_ternary_emit, opts);
+        REQUIRE_THROWS(SymbolicVerifier(dataset.quantified));
     }
 
     SymbolicVerifier verifier(base.quantified);
@@ -496,12 +496,12 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
 }
 
 TEST_CASE("VerificationOracle caches verified keys, tracks basis generation, and handles timeouts") {
-    const Config cfg = build_dataset_from_config(xor_spec(1), force_symbolic());
-    SymbolicVerifier verifier(cfg.quantified);
+    const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+    SymbolicVerifier verifier(dataset.quantified);
     ProfileData profile;
 
-    std::vector<Example> init_basis = {cfg.examples.front()};
-    VerificationOracle oracle(init_basis, cfg.num_inputs, cfg.num_outputs, &verifier, &profile);
+    std::vector<Example> init_basis = {dataset.examples.front()};
+    VerificationOracle oracle(init_basis, dataset.num_inputs, dataset.num_outputs, &verifier, &profile);
     REQUIRE(oracle.basis_generation() == 0);
     REQUIRE(oracle.examples().size() == 1);
 

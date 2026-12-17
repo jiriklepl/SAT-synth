@@ -6,6 +6,6 @@
 
 #include <string>
 
-nlohmann::json config_to_json(const Config &cfg);
-Config load_explicit_examples(const nlohmann::json &cfg);
-Config load_config(const std::string &path, const DatasetLoadOptions &options = {});
+nlohmann::json dataset_to_json(const Dataset &dataset);
+Dataset load_explicit_examples(const nlohmann::json &description);
+Dataset load_dataset_file(const std::string &path, const DatasetLoadOptions &options = {});
