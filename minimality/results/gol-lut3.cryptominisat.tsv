@@ -1,6 +1,6 @@
-# dataset=gol.json fix=- lut3=True cube_from=5 cube_gates=0 solver=cmsat
-# inputs=7 care_rows=96 sym=const,distinct,distinct2,inputs,normal,order,reapply,used
-size	cube	verdict	seconds	label
+# dataset=gol.json fix=- lut3=True cube_from=5 cube_instructions=0 solver=cmsat
+# inputs=7 examples=96 sym=const,distinct,distinct2,inputs,normal,order,reapply,used
+length	cube	verdict	seconds	label
 1	-	UNSAT	0.00	
 2	-	UNSAT	0.01	
 3	-	UNSAT	0.09	

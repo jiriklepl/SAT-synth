@@ -55,7 +55,7 @@ The second group picks one representative among equivalent Programs of minimum L
 
 The normal form does not depend on the order (padding uses inputs only), so the two can be imposed together.
 
-`count` is an implied cardinality constraint on operand slots. It is off by default because it helped at some lengths and hurt at others. `--rows K` keeps a random sample of the Examples; a refutation on a sample is still a refutation, but samples small enough to be faster were satisfiable.
+`count` is an implied cardinality constraint on operand slots. It is off by default because it helped at some lengths and hurt at others. A refutation on a random sample of the Examples would still be a refutation, but samples small enough to be faster were satisfiable, so `encode.py` encodes every Example.
 
 ### Restriction lemma (gates)
 
@@ -82,10 +82,10 @@ mkdir -p work
 ../build/release/sat_synth_cpp --dataset gol --dump-dataset > work/gol.json
 
 # 6 LUT3 are minimal: lengths 1-5, length 5 split into 35 cubes
-python3 refute.py work/gol.json --lut3 --sizes 1-5 --cube-from 5 --solver ./z3sat --jobs 10 --out results/gol-lut3.z3.tsv
+python3 refute.py work/gol.json --lut3 --lengths 1-5 --cube-from 5 --solver ./z3sat --jobs 10 --out results/gol-lut3.z3.tsv
 
 # [sum = 3] needs 9 gates: input 6 (alive) fixed to 0, lengths 7 and 8 split into 63 cubes
-python3 refute.py work/gol.json --fix 6=0 --sizes 1-8 --cube-from 7 --solver ./z3sat --jobs 10 --out results/gol-alive0-gates.z3.tsv
+python3 refute.py work/gol.json --fix 6=0 --lengths 1-8 --cube-from 7 --solver ./z3sat --jobs 10 --out results/gol-alive0-gates.z3.tsv
 
 # the encoder against sat_synth_cpp on random functions
 python3 validate.py ../build/release/sat_synth_cpp

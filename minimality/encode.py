@@ -35,7 +35,6 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
-import random
 import sys
 from pathlib import Path
 
@@ -393,16 +392,10 @@ def add_dataset_arguments(ap):
     ap.add_argument("--fix", action="append", default=[], help="INPUT=VALUE, e.g. 6=0: restrict and drop an input")
     ap.add_argument("--lut3", action="store_true", help="three-input lookup tables in place of two-input gates")
     ap.add_argument("--sym", default=",".join(DEFAULT_SYM), help="minimum-length constraints, or none")
-    ap.add_argument("--rows", type=int, default=0,
-                    help="keep only this many examples, sampled with --seed.  A program correct on all examples is "
-                         "correct on the sample, so UNSAT on the sample (for every m up to M) carries over")
-    ap.add_argument("--seed", type=int, default=0)
 
 
 def examples_from_arguments(args):
     examples = load_examples(args.dataset, parse_fix(args.fix))
-    if args.rows and args.rows < len(examples):
-        examples = sorted(random.Random(args.seed).sample(examples, args.rows))
     check_needs_instructions(examples, args.lut3)
     return examples
 
