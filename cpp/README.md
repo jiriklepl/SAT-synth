@@ -44,13 +44,13 @@ ctest --test-dir build/debug-sanitize --output-on-failure
 
 ## Authoring Declarative JSON Datasets
 
-Datasets are declarative JSON files, either built in (`cpp/datasets/*.json`) or passed via `--config`.
+Datasets are declarative JSON files, either built in (`cpp/datasets/*.json`) or passed via `--dataset` as a path ending in `.json`.
 
 A Dataset JSON file either lists explicit `examples` or gives a Quantified specification (`forall` + `inputs` + `outputs`):
 
 ```json
 {
-  "instructions": 32,
+  "budget": 32,
   "defaults": {
     "excitable": {
       "states": 8
@@ -73,7 +73,7 @@ A Dataset JSON file either lists explicit `examples` or gives a Quantified speci
   "forall": [
     { "var": "states", "tuple": { "size": 9, "range": [0, "state_count"] } }
   ],
-  "let_row": {
+  "let_example": {
     "center": "states[0]",
     "next_state": "center == 0 ? (count(states, 1, 1) > 0 ? 1 : 0) : (center == state_count - 1 ? 0 : center + 1)"
   },
@@ -88,19 +88,21 @@ A Dataset JSON file either lists explicit `examples` or gives a Quantified speci
 
 ### Schema Reference
 
-- **`defaults`** *(object, optional)*: Default parameter values. `default_dataset_selector(name)` returns them, with `type` and `instructions`, as the Dataset JSON that selects the built-in Dataset `name`.
-- **`params`** *(object, optional)*: Parameter bindings `{"<name>": {"path": "<dotted.path>" | ["<path1>", ...], "default": <int|bool>}}` resolved against the Dataset JSON that selects this Dataset: the `--config` file, or the defaults for `--dataset`.
+- **`defaults`** *(object, optional)*: Default parameter values. `default_dataset_selector(name)` returns them, with `type` and `budget`, as the Dataset JSON that selects the built-in Dataset `name`.
+- **`params`** *(object, optional)*: Parameter bindings `{"<name>": {"path": "<dotted.path>" | ["<path1>", ...], "default": <int|bool>}}` resolved against the Dataset JSON that selects this Dataset: the file given to `--dataset`, or the defaults for a built-in name.
 - **`constraints`** *(array, optional)*: Static validation rules `{"check": "<expr>", "error": "<message>"}` evaluated before building the dataset.
 - **`let`** *(object, optional)*: Static scalar constants evaluated in dependency order before quantification.
 - **`num_inputs`** / **`num_outputs`** *(integer or expression string)*: The numbers of Inputs and Outputs.
-- **`instructions`** *(integer or expression string, optional)*: The default Instruction budget (`16` if absent).
+- **`budget`** *(integer or expression string, optional)*: The default Instruction budget (`16` if absent).
 - **`forall`** *(array of domains)*: Quantified variables spanning the input domain:
   - `{"var": "x", "range": ["<start_expr>", "<end_expr>"]}`: Scalar integer in `[start, end - 1]`.
   - `{"var": "x", "values": ["<expr1>", "<expr2>", ...]}`: Scalar integer taking each listed value in order.
   - `{"var": "x", "tuple": {"size": "<size_expr>", "range": ["<start_expr>", "<end_expr>"]}}`: Tuple of `size` integers each in `[start, end - 1]`.
-- **`let_row`** *(object, optional)*: Per-assignment intermediate scalar bindings `{"<name>": "<expr>"}` evaluated in dependency order for each assignment of the `forall` variables.
+- **`let_example`** *(object, optional)*: Per-assignment intermediate scalar bindings `{"<name>": "<expr>"}` evaluated in dependency order for each assignment of the `forall` variables.
 - **`where`** *(expression string, optional)*: Boolean domain filter predicate. Only assignments where `where` evaluates to non-zero are included.
 - **`inputs`** / **`outputs`** *(array of expression strings)*: Bit-emitting expressions defining the Inputs and the expected Outputs of each Example (`null` denotes a Don't-care).
+
+Any other top-level key is an error. A Dataset JSON that selects a built-in Dataset by `type` holds only `type`, `budget` and the sections that the `path`s of its `params` start with, such as `excitable` for the Dataset above. A file of explicit Examples holds `num_inputs`, `num_outputs`, `budget` and `examples`.
 
 ### Supported Expressions & Built-in Functions
 
@@ -154,21 +156,21 @@ When the total domain size exceeds `--max-materialized-examples` (default `65536
 ## Run
 
 ```bash
-build/release/sat_synth_cpp --config path/to/dataset.json --cegis --cegis-initial-size 1
+build/release/sat_synth_cpp --dataset path/to/dataset.json --cegis --cegis-initial-size 1
 build/release/sat_synth_cpp --dataset adder --cegis
-build/release/sat_synth_cpp --config typed-dataset.json --dump-dataset
-build/release/sat_synth_cpp --config path/to/dataset.json --assume path/to/program.txt
-build/release/sat_synth_cpp --config path/to/dataset.json --make-smt2
-build/release/sat_synth_cpp --config path/to/dataset.json --make-dimacs
-build/release/sat_synth_cpp --config path/to/dataset.json --make-blif
-build/release/sat_synth_cpp --config path/to/dataset.json --output-blif
-build/release/sat_synth_cpp --config path/to/dataset.json --post-process --post-process-resynthesis-maxnodes 5
-build/release/sat_synth_cpp --config path/to/dataset.json --post-process --post-process-score 'program-length;max-output-depth,operator-cost'
-build/release/sat_synth_cpp --config path/to/dataset.json --post-process --post-process-replace-patience 50
-build/release/sat_synth_cpp --config path/to/dataset.json --post-process --post-process-plateau-rounds 0 --post-process-beam-width 4
-build/release/sat_synth_cpp --dataset adder --instructions 2 --lut3
-build/release/sat_synth_cpp --config path/to/dataset.json -vv
-build/release/sat_synth_cpp --config path/to/dataset.json --profile
+build/release/sat_synth_cpp --dataset typed-dataset.json --dump-dataset
+build/release/sat_synth_cpp --dataset path/to/dataset.json --assume path/to/program.txt
+build/release/sat_synth_cpp --dataset path/to/dataset.json --make-smt2
+build/release/sat_synth_cpp --dataset path/to/dataset.json --make-dimacs
+build/release/sat_synth_cpp --dataset path/to/dataset.json --make-blif
+build/release/sat_synth_cpp --dataset path/to/dataset.json --output-blif
+build/release/sat_synth_cpp --dataset path/to/dataset.json --post-process --post-process-resynthesis-max-instructions 5
+build/release/sat_synth_cpp --dataset path/to/dataset.json --post-process --post-process-score 'program-length;max-output-depth,operator-cost'
+build/release/sat_synth_cpp --dataset path/to/dataset.json --post-process --post-process-replace-patience 50
+build/release/sat_synth_cpp --dataset path/to/dataset.json --post-process --post-process-plateau-rounds 0 --post-process-beam-width 4
+build/release/sat_synth_cpp --dataset adder --budget 2 --lut3
+build/release/sat_synth_cpp --dataset path/to/dataset.json -vv
+build/release/sat_synth_cpp --dataset path/to/dataset.json --profile
 build/release/sat_synth_cpp --list-datasets
 ```
 
@@ -193,8 +195,8 @@ Human-readable progress logs go to stderr. By default, the solver prints high-le
 
 ```bash
 build/release/sat_synth_cpp --dataset maze --dump-dataset | python3 build_assumptions.py --dataset maze - --output maze.assume
-# --instructions is the `required-instructions` value from the header of maze.assume
-build/release/sat_synth_cpp --dataset maze --instructions 62 --assume maze.assume --post-process
+# --budget is the `budget` value from the header of maze.assume
+build/release/sat_synth_cpp --dataset maze --budget 62 --assume maze.assume --post-process
 ```
 
 ### Search
@@ -218,7 +220,7 @@ All generators are driven by two analyses of the current program on the example 
 | `substitution` | Reroute every use of an instruction to another existing source (earlier or later) that agrees with it wherever it is observable. | Removes the instruction and everything only it kept alive. Covers merging of equivalent sources, constants, and every algebraic identity whose result already exists (idempotence, absorption, XOR cancellation, ...). |
 | `output_select` | Point one output at an earlier source that matches it on the cared-for examples. | Sideways unless the old source dies; makes the old source less observable for later rounds. |
 | `replacement` | Recompute one instruction as a different gate over two existing sources. Alternatives are tried in seeded random order; `--post-process-replace-patience` bounds how many are kept per instruction. | Shrinks the program when the old operands die, and otherwise supplies the sideways steps. |
-| `resynthesis` | Exact SAT synthesis of a *window* with one instruction less. A window is a group of up to `--post-process-resynthesis-maxnodes` connected instructions of which only the root is read by other instructions. `--post-process-resynthesis-patience` bounds the windows replaced per beam state. | The only generator that rewrites several instructions at once. |
+| `resynthesis` | Exact SAT synthesis of a *window* with one instruction less. A window is a group of up to `--post-process-resynthesis-max-instructions` connected instructions of which only the root is read by other instructions. `--post-process-resynthesis-patience` bounds the windows replaced per beam state. | The only generator that rewrites several instructions at once. |
 
 Resynthesis specifies a window by a truth table over the distinct input patterns that occur on the basis, not over all examples: patterns that never occur are free, and a window with a single visible instruction is only constrained where that instruction is observable. Windows whose function provably needs more gates (a count of essential inputs) are skipped without a solver query, and answers are cached by window function for the whole run.
 
@@ -230,7 +232,7 @@ Resynthesis specifies a window by a truth table over the distinct input patterns
 | --- | --- |
 | `program-length` | Number of instructions. |
 | `max-output-depth`, `sum-output-depth`, `output-depth` | Longest path to an output: the maximum, the sum, or the per-output profile in output order. |
-| `total-node-depth` | Sum of the depths of all instructions. |
+| `total-instruction-depth` | Sum of the depths of all instructions. |
 | `total-tree-size` | Sum over all instructions of the size of their fully expanded expression tree. |
 | `operator-cost`, `xor-count` | Instructions weighted by operator (XOR counts 2, AND/OR 1), or just the number of XORs. |
 | `max-output-cone-size`, `sum-output-cone-size`, `output-cone-size` | Instructions in the transitive fan-in of an output: maximum, sum, or per-output profile. |
@@ -245,7 +247,7 @@ With the default options `--seed` rarely changes the result: it only orders the 
 
 ```bash
 for seed in 0 1 2 3 4 5 6 7; do
-  ./build/release/sat_synth_cpp --dataset maze --instructions 62 --assume maze.assume \
+  ./build/release/sat_synth_cpp --dataset maze --budget 62 --assume maze.assume \
     --post-process --post-process-score program-length,random --seed "$seed" --quiet > "maze.$seed.txt"
 done
 ```
@@ -281,7 +283,7 @@ A result is printed with as few lookup tables as it needs: a table that computes
 With `--lut3`,
 
 - the solver chooses three sources and a table for every instruction (`--force-ordered`, `--force-useful`, `--encode-boolean` and `--balanced-select` apply as they do to gates);
-- `--post-process` first rewrites the program into lookup tables, one per gate, and then shortens that. `substitution` and `output_select` work as before. `replacement` recomputes an instruction as a table over any one to three existing sources that determine its value wherever it is observable, which also merges an instruction into the instruction that reads it. `resynthesis` synthesizes windows of lookup tables, and its lower bound is halved, since a table connects three sources. Such windows are harder to decide than windows of gates, so `--post-process-resynthesis-maxnodes` defaults to 4 instead of 5;
+- `--post-process` first rewrites the program into lookup tables, one per gate, and then shortens that. `substitution` and `output_select` work as before. `replacement` recomputes an instruction as a table over any one to three existing sources that determine its value wherever it is observable, which also merges an instruction into the instruction that reads it. `resynthesis` synthesizes windows of lookup tables, and its lower bound is halved, since a table connects three sources. Such windows are harder to decide than windows of gates, so `--post-process-resynthesis-max-instructions` defaults to 4 instead of 5;
 - a complemented source, a copy and a constant cost nothing as operands of a lookup table, so the canonical form folds them into the tables that read them. A complement stays an instruction only where an output needs it;
 - `program-length` counts lookup tables. `operator-cost` counts every table as 1 and `xor-count` counts none of them;
 - `--output-blif` writes a table as the rows that it maps to one.
@@ -289,10 +291,10 @@ With `--lut3`,
 To shorten a Reference program into lookup tables, start from its gates:
 
 ```bash
-build/release/sat_synth_cpp --dataset gol --instructions 28 --assume gol.assume --post-process --lut3
+build/release/sat_synth_cpp --dataset gol --budget 28 --assume gol.assume --post-process --lut3
 ```
 
-This turns the 28 gates of Life over neighbor counts into 6 lookup tables in a quarter of a minute; the search among gates ends with 14 gates, which fit into 7 to 9 tables. The benchmark Programs of 24 to 73 gates take up to a minute and a half. `--post-process-resynthesis-maxnodes 3` is twenty times faster and ends one table above in about half of the cases (with 7 for Life). The result depends on the path of the search more than it does for gates, so several seeds with `--post-process-score program-length,random` pay off: on those Programs, the best of four such runs is another table shorter in five cases of eleven, though each of them runs several times longer.
+This turns the 28 gates of Life over neighbor counts into 6 lookup tables in a quarter of a minute; the search among gates ends with 14 gates, which fit into 7 to 9 tables. The benchmark Programs of 24 to 73 gates take up to a minute and a half. `--post-process-resynthesis-max-instructions 3` is twenty times faster and ends one table above in about half of the cases (with 7 for Life). The result depends on the path of the search more than it does for gates, so several seeds with `--post-process-score program-length,random` pay off: on those Programs, the best of four such runs is another table shorter in five cases of eleven, though each of them runs several times longer.
 
 Synthesis from scratch is slow beyond a handful of lookup tables (five minutes for a Life of seven), so post-processing a Reference program is the way to larger programs.
 
