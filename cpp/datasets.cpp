@@ -713,21 +713,6 @@ std::shared_ptr<QuantifiedSpec> compile_dataset_spec(const nlohmann::json &spec,
         }
     }
 
-    if (spec.contains("sample_section")) {
-        const std::string section = spec.at("sample_section").get<std::string>();
-        if (runtime_cfg.contains(section) && runtime_cfg.at(section).is_object() &&
-            runtime_cfg.at(section).contains("max_examples")) {
-            const std::size_t max_examples = runtime_cfg.at(section).at("max_examples").get<std::size_t>();
-            if (max_examples < compiled->domain_size) {
-                if (max_examples == 0) {
-                    throw std::runtime_error(std::format("{}.max_examples must be positive", section));
-                }
-                throw std::runtime_error(std::format(
-                    "{}.max_examples sampling is not supported by the C++ dataset generator yet", section));
-            }
-        }
-    }
-
     const std::unordered_map<std::string, std::string> raw_row_lets = read_lets(spec, "let_row");
 
     std::set<std::string> compiling_row;

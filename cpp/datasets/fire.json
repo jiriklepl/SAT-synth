@@ -2,7 +2,6 @@
   "instructions": 18,
   "num_inputs": 10,
   "num_outputs": 2,
-  "sample_section": "fire",
   "forall": [
     { "var": "states", "tuple": { "size": 5, "range": [0, 4] } }
   ],

@@ -564,7 +564,7 @@ bool blif_reads_constant(const Program &program) {
 }  // namespace
 
 void emit_program_blif(std::ostream &out, const Program &program, int num_inputs) {
-    emit_blif_header(out, "spec", num_inputs, program.outputs.size());
+    emit_blif_header(out, "synth_program", num_inputs, program.outputs.size());
     // BLIF has no built-in constants, so the net that `format_source` names `1` needs a driver.
     if (blif_reads_constant(program)) out << ".names " << format_source(kSourceConstantOne, num_inputs) << "\n1\n";
 
@@ -618,7 +618,7 @@ void emit_program_blif(std::ostream &out, const Program &program, int num_inputs
 }
 
 void export_spec_blif(std::ostream &out, std::span<const Example> examples, int num_inputs, int num_outputs) {
-    emit_blif_header(out, "synth_program", num_inputs, static_cast<std::size_t>(num_outputs));
+    emit_blif_header(out, "spec", num_inputs, static_cast<std::size_t>(num_outputs));
 
     for (int out_idx = 0; out_idx < num_outputs; ++out_idx) {
         out << ".names";

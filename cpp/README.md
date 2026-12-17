@@ -70,7 +70,6 @@ A dataset config can either provide explicit `examples` or a declarative quantif
   },
   "num_inputs": "9 * bits_per_state",
   "num_outputs": "bits_per_state",
-  "sample_section": "excitable",
   "forall": [
     { "var": "states", "tuple": { "size": 9, "range": [0, "state_count"] } }
   ],
