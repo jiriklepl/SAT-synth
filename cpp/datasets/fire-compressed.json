@@ -1,5 +1,5 @@
 {
-  "instructions": 8,
+  "budget": 8,
   "num_inputs": 6,
   "num_outputs": 2,
   "forall": [
@@ -8,7 +8,7 @@
     { "var": "vertical_count", "range": [0, 3] },
     { "var": "right_count", "range": [0, 2] }
   ],
-  "let_row": {
+  "let_example": {
     "has_fire_neighbor": "(left_count + vertical_count + right_count) > 0",
     "next_state": "center == 1 ? (has_fire_neighbor ? 2 : 1) : (center == 2 ? 3 : (center == 3 ? (has_fire_neighbor ? 3 : 0) : 0))"
   },

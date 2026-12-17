@@ -29,7 +29,7 @@ INPUTS = 4
 
 def write_dataset(path, table):
     examples = [{"inputs": [bool(b) for b in ins], "outputs": [bool(out)]} for ins, out in table.items()]
-    path.write_text(json.dumps({"num_inputs": len(next(iter(table))), "num_outputs": 1, "instructions": 1,
+    path.write_text(json.dumps({"num_inputs": len(next(iter(table))), "num_outputs": 1, "budget": 1,
                                 "examples": examples}))
 
 

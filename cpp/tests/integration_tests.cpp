@@ -119,7 +119,7 @@ json make_xor_dataset(int instruction_budget = 1) {
     return {
         {"num_inputs", 2},
         {"num_outputs", 1},
-        {"instructions", instruction_budget},
+        {"budget", instruction_budget},
         {"examples",
          {
              {{"inputs", {false, false}}, {"outputs", {false}}},
@@ -147,7 +147,7 @@ TEST_CASE("CLI solves a Dataset with don't-care outputs") {
     const json dataset = {
         {"num_inputs", 1},
         {"num_outputs", 1},
-        {"instructions", 0},
+        {"budget", 0},
         {"examples", {{{"inputs", {false}}, {"outputs", {nullptr}}}}},
     };
     assert_cli_solves(dataset);
@@ -157,7 +157,7 @@ TEST_CASE("CLI solves with encoding flags") {
     const json dataset = {
         {"num_inputs", 2},
         {"num_outputs", 1},
-        {"instructions", 1},
+        {"budget", 1},
         {"examples",
          {
              {{"inputs", {false, false}}, {"outputs", {false}}},
@@ -176,7 +176,7 @@ TEST_CASE("CLI UNSAT returns non-zero exit code") {
     const json dataset = {
         {"num_inputs", 1},
         {"num_outputs", 1},
-        {"instructions", 0},
+        {"budget", 0},
         {"examples",
          {
              {{"inputs", {false}}, {"outputs", {false}}},
@@ -188,7 +188,7 @@ TEST_CASE("CLI UNSAT returns non-zero exit code") {
 }
 
 TEST_CASE("CLI solves the adder given by type and as a built-in Dataset") {
-    const json dataset = {{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}};
+    const json dataset = {{"type", "adder"}, {"num_inputs", 2}, {"budget", 2}};
     const Dataset expected = build_dataset_from_json(dataset);
     const CliRunResult res = invoke_cli_dataset(dataset, {"--no-shuffle"});
     INFO("stderr: " << res.stderr_text);
@@ -291,7 +291,7 @@ TEST_CASE("CLI exports SMT2, DIMACS, and BLIF formats and validates export const
         const json dc_dataset = {
             {"num_inputs", 1},
             {"num_outputs", 1},
-            {"instructions", 0},
+            {"budget", 0},
             {"examples", {{{"inputs", {false}}, {"outputs", {nullptr}}}}},
         };
         const CliRunResult dc_res = invoke_cli_dataset(dc_dataset, {"--make-blif"});
@@ -340,7 +340,7 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
         const json resynth_dataset = {
             {"num_inputs", 3},
             {"num_outputs", 1},
-            {"instructions", 2},
+            {"budget", 2},
             {"examples",
              {
                  {{"inputs", {false, false, false}}, {"outputs", {false}}},
@@ -376,7 +376,7 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
         const json identity_dataset = {
             {"num_inputs", 1},
             {"num_outputs", 1},
-            {"instructions", 1},
+            {"budget", 1},
             {"examples",
              {
                  {{"inputs", {false}}, {"outputs", {false}}},
@@ -431,7 +431,7 @@ TEST_CASE("CLI dataset listing and dumping") {
 
 TEST_CASE("CLI refuses to export a quantified Dataset too large to unroll") {
     const json dataset = json::parse(R"json({
-        "num_inputs": 3, "num_outputs": 1, "instructions": 2,
+        "num_inputs": 3, "num_outputs": 1, "budget": 2,
         "forall": [{"var": "x", "range": [0, 8]}],
         "inputs": ["bits(x, 3)"], "outputs": ["bit(x == 0)"]
     })json");

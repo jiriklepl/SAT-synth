@@ -1,5 +1,5 @@
 {
-  "instructions": 12,
+  "budget": 12,
   "defaults": {
     "excitable-compressed": {
       "states": 8
@@ -28,7 +28,7 @@
     { "var": "center_count", "range": [0, 3] },
     { "var": "right_count", "range": [0, 4] }
   ],
-  "let_row": {
+  "let_example": {
     "n": "left_count + center_count + right_count",
     "next_state": "center == 0 ? (n > 0 ? 1 : 0) : (center == state_count - 1 ? 0 : center + 1)"
   },

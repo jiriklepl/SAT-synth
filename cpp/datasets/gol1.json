@@ -1,5 +1,5 @@
 {
-  "instructions": 6,
+  "budget": 6,
   "num_inputs": 7,
   "num_outputs": 2,
   "forall": [
@@ -8,7 +8,7 @@
     { "var": "right", "range": [0, 4] },
     { "var": "alive", "values": [1, 0] }
   ],
-  "let_row": {
+  "let_example": {
     "sum": "left + center + right",
     "carry": "((left & 1) + (center & 1) + (right & 1)) / 2"
   },

@@ -15,7 +15,7 @@
 #include <vector>
 
 // Scalar and tuple variable storage used while evaluating a Quantified specification.
-// Slots are allocated in this order: parameters, static `let` bindings, `forall` variables, `let_row` bindings.
+// Slots are allocated in this order: parameters, static `let` bindings, `forall` variables, `let_example` bindings.
 struct EvalEnv {
     std::vector<std::int64_t> scalars;
     std::vector<std::vector<std::int64_t>> tuples;

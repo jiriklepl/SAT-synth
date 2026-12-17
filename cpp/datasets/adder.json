@@ -1,5 +1,5 @@
 {
-  "instructions": 5,
+  "budget": 5,
   "defaults": {
     "num_inputs": 3
   },

@@ -1,5 +1,5 @@
 {
-  "instructions": 14,
+  "budget": 14,
   "defaults": {
     "gol": {
       "left_range": 4,
@@ -23,7 +23,7 @@
     { "var": "alive", "values": [1, 0] }
   ],
   "where": "!alive || include_alive",
-  "let_row": {
+  "let_example": {
     "sum": "left + center + right"
   },
   "inputs": [

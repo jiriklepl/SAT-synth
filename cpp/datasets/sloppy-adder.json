@@ -1,5 +1,5 @@
 {
-  "instructions": 7,
+  "budget": 7,
   "defaults": {
     "num_inputs": 4,
     "num_outputs": 3,
@@ -20,7 +20,7 @@
     { "var": "left", "range": [0, "left_range"] },
     { "var": "right", "range": [0, "right_range"] }
   ],
-  "let_row": {
+  "let_example": {
     "result": "left + right",
     "carry": "result >= 4"
   },

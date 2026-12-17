@@ -1,11 +1,11 @@
 {
-  "instructions": 24,
+  "budget": 24,
   "num_inputs": 18,
   "num_outputs": 2,
   "forall": [
     { "var": "states", "tuple": { "size": 9, "range": [0, 4] } }
   ],
-  "let_row": {
+  "let_example": {
     "center": "states[0]",
     "heads": "count(states, 2, 1)",
     "next_state": "center == 0 ? 0 : (center == 2 ? 3 : (center == 3 ? 1 : ((heads == 1 || heads == 2) ? 2 : 1)))"

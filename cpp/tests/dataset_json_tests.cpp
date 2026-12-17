@@ -3,11 +3,29 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <exception>
+#include <string>
+
+namespace {
+
+// The message of the exception that loading `raw` as explicit Examples throws.
+std::string explicit_examples_error(const nlohmann::json &raw) {
+    try {
+        (void)load_explicit_examples(raw);
+    } catch (const std::exception &exc) {
+        return exc.what();
+    }
+    FAIL("expected loading the explicit Examples to throw");
+    return {};
+}
+
+}  // namespace
+
 TEST_CASE("Datasets with explicit Examples parse and dump don't-care outputs") {
     nlohmann::json raw = {
         {"num_inputs", 1},
         {"num_outputs", 1},
-        {"instructions", 0},
+        {"budget", 0},
         {"examples", nlohmann::json::array({
                          {{"inputs", nlohmann::json::array({false})}, {"outputs", nlohmann::json::array({nullptr})}},
                      })},
@@ -22,6 +40,8 @@ TEST_CASE("Datasets with explicit Examples parse and dump don't-care outputs") {
 
     nlohmann::json dumped = dataset_to_json(dataset);
     REQUIRE(dumped["num_inputs"].get<int>() == 1);
+    REQUIRE(dumped["budget"].get<int>() == 0);
+    REQUIRE_FALSE(dumped.contains("instructions"));
     REQUIRE(dumped["examples"][0]["outputs"][0].is_null());
 }
 
@@ -57,9 +77,28 @@ TEST_CASE("the parser of explicit Examples rejects invalid shapes and values") {
 
 TEST_CASE("a Dataset JSON with a type builds that built-in Dataset") {
     const Dataset dataset =
-        build_dataset_from_json(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}});
+        build_dataset_from_json(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}, {"budget", 2}});
     REQUIRE(dataset.num_inputs == 2);
     REQUIRE(dataset.num_outputs == 2);
     REQUIRE(dataset.instruction_budget == 2);
     REQUIRE(dataset.examples.size() == 4);
+}
+
+TEST_CASE("Datasets with explicit Examples reject an unknown key, naming it") {
+    const nlohmann::json valid = {
+        {"num_inputs", 1},
+        {"num_outputs", 1},
+        {"budget", 1},
+        {"examples", nlohmann::json::array({
+                         {{"inputs", nlohmann::json::array({false})}, {"outputs", nlohmann::json::array({true})}},
+                     })},
+    };
+    REQUIRE(load_explicit_examples(valid).instruction_budget == 1);
+
+    for (const char *key : {"instructions", "budgte"}) {
+        nlohmann::json unknown = valid;
+        unknown.erase("budget");
+        unknown[key] = 2;
+        REQUIRE(explicit_examples_error(unknown) == std::string("unknown key in the dataset JSON: ") + key);
+    }
 }

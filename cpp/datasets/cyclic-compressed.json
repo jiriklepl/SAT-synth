@@ -1,5 +1,5 @@
 {
-  "instructions": 18,
+  "budget": 18,
   "defaults": {
     "cyclic-compressed": {
       "states": 32
@@ -28,7 +28,7 @@
     { "var": "center_count", "range": [0, 3] },
     { "var": "right_count", "range": [0, 4] }
   ],
-  "let_row": {
+  "let_example": {
     "n": "left_count + center_count + right_count",
     "successor": "(center + 1) % state_count",
     "next_state": "n > 0 ? successor : center"

@@ -18,6 +18,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -117,6 +118,39 @@ std::filesystem::path datasets_directory() {
     throw std::runtime_error("Could not locate datasets directory");
 }
 
+// The keys of a definition, besides the sections that its parameters read when it is its own selector.
+constexpr auto kDefinitionKeys = std::to_array<std::string_view>({
+    "budget", "defaults", "params", "constraints", "let", "num_inputs", "num_outputs", "forall", "let_example",
+    "where", "inputs", "outputs",
+});
+// The keys of a selector besides the sections that the parameters of its definition read.
+constexpr auto kSelectorKeys = std::to_array<std::string_view>({"type", "budget"});
+
+// The top-level keys that the parameter paths of `definition` start with, such as `excitable` for `excitable.states`.
+std::set<std::string> parameter_sections(const nlohmann::json &definition) {
+    std::set<std::string> sections;
+    if (!definition.contains("params")) return sections;
+    for (const auto &[_, param_def] : definition.at("params").items()) {
+        if (!param_def.contains("path")) continue;
+        const nlohmann::json &path_spec = param_def.at("path");
+        for (const auto &path : path_spec.is_array() ? path_spec : nlohmann::json::array({path_spec})) {
+            const std::string dotted_path = path.get<std::string>();
+            sections.insert(dotted_path.substr(0, dotted_path.find('.')));
+        }
+    }
+    return sections;
+}
+
+// Throws naming the first key of `dataset_json` that is neither one of `keys` nor one of `sections`.
+void reject_unknown_keys(const nlohmann::json &dataset_json, std::span<const std::string_view> keys,
+                         const std::set<std::string> &sections = {}) {
+    for (const auto &[key, _] : dataset_json.items()) {
+        if (!std::ranges::contains(keys, key) && !sections.contains(key)) {
+            throw std::runtime_error(std::format("unknown key in the dataset JSON: {}", key));
+        }
+    }
+}
+
 // The definition of the built-in Dataset `name`: its file in the datasets directory.
 nlohmann::json load_builtin_definition(const std::string &name) {
     if (name.empty() || name.contains('/') || name.contains('\\') || name.contains("..")) {
@@ -132,6 +166,7 @@ nlohmann::json load_builtin_definition(const std::string &name) {
     }
     nlohmann::json definition;
     in >> definition;
+    reject_unknown_keys(definition, kDefinitionKeys);
     return definition;
 }
 
@@ -667,11 +702,11 @@ std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const 
 
     compiled->num_inputs = static_cast<int>(eval_static_expr(definition.at("num_inputs")));
     compiled->num_outputs = static_cast<int>(eval_static_expr(definition.at("num_outputs")));
-    const int default_budget = definition.contains("instructions")
-                                   ? static_cast<int>(eval_static_expr(definition.at("instructions")))
+    const int default_budget = definition.contains("budget")
+                                   ? static_cast<int>(eval_static_expr(definition.at("budget")))
                                    : kDefaultInstructionBudget;
-    compiled->instruction_budget = selector.contains("instructions")
-                                       ? static_cast<int>(eval_static_expr(selector.at("instructions")))
+    compiled->instruction_budget = selector.contains("budget")
+                                       ? static_cast<int>(eval_static_expr(selector.at("budget")))
                                        : default_budget;
 
     if (definition.contains("forall")) {
@@ -717,7 +752,7 @@ std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const 
         }
     }
 
-    const std::unordered_map<std::string, std::string> raw_row_lets = read_lets(definition, "let_row");
+    const std::unordered_map<std::string, std::string> raw_row_lets = read_lets(definition, "let_example");
 
     std::set<std::string> compiling_row;
 
@@ -734,7 +769,7 @@ std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const 
         }
         if (auto it = raw_row_lets.find(name); it != raw_row_lets.end()) {
             if (!compiling_row.insert(name).second) {
-                throw std::runtime_error(std::format("Cyclic let_row definition for variable: {}", name));
+                throw std::runtime_error(std::format("Cyclic let_example definition for variable: {}", name));
             }
             ExprParser parser(it->second, self, resolve_tuple_var);
             auto ast = parser.parse();
@@ -854,7 +889,7 @@ nlohmann::json default_dataset_selector(const std::string &name) {
     const nlohmann::json definition = load_builtin_definition(name);
     nlohmann::json selector = definition.value("defaults", nlohmann::json::object());
     selector["type"] = name;
-    selector["instructions"] = definition.value("instructions", kDefaultInstructionBudget);
+    selector["budget"] = definition.value("budget", kDefaultInstructionBudget);
     return selector;
 }
 
@@ -997,12 +1032,14 @@ Dataset build_dataset_from_json(const nlohmann::json &selector, const DatasetLoa
     nlohmann::json definition;
     if (selector.contains("forall")) {
         definition = selector;
+        reject_unknown_keys(definition, kDefinitionKeys, parameter_sections(definition));
     } else {
         if (!selector.contains("type")) {
             throw std::runtime_error("a dataset JSON without examples must contain a type");
         }
         const std::string name = selector.at("type").get<std::string>();
         definition = load_builtin_definition(name);
+        reject_unknown_keys(selector, kSelectorKeys, parameter_sections(definition));
     }
 
     const std::shared_ptr<QuantifiedSpecification> compiled = compile_quantified_specification(definition, selector);

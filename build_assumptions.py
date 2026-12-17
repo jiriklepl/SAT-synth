@@ -41,7 +41,7 @@ def read_dump(file: TextIO) -> Dataset:
     examples = [{"inputs": ex["inputs"], "outputs": ex["outputs"]} for ex in data["examples"]]
     if not examples:
         raise ValueError("Dataset contains no examples")
-    return Dataset(examples, int(data["num_inputs"]), int(data["num_outputs"]), int(data["instructions"]))
+    return Dataset(examples, int(data["num_inputs"]), int(data["num_outputs"]), int(data["budget"]))
 
 
 def _datasets_directory() -> Path:
@@ -845,7 +845,7 @@ def main() -> None:
         hand_written = _HAND_WRITTEN[args.dataset].build(_state_count(args.dataset, args.states))
         program = _ReferenceProgram(hand_written.lines, hand_written.length, None)
         num_inputs, num_outputs = hand_written.num_inputs, hand_written.num_outputs
-        instruction_budget = int(_load_dataset_json(args.dataset)["instructions"])
+        instruction_budget = int(_load_dataset_json(args.dataset)["budget"])
         examples_note = "not checked, as the dataset is not materialized; sat_synth_cpp --assume checks them"
     else:
         dataset = _read_dump_argument(args.dump)

@@ -1,11 +1,11 @@
 {
-  "instructions": 18,
+  "budget": 18,
   "num_inputs": 16,
   "num_outputs": 4,
   "forall": [
     { "var": "states", "tuple": { "size": 4, "range": [0, 16] } }
   ],
-  "let_row": {
+  "let_example": {
     "incoming_up": "(states[1] & 1) != 0",
     "incoming_down": "(states[0] & 2) != 0",
     "incoming_left": "(states[3] & 4) != 0",

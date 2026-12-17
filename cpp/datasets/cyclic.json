@@ -1,5 +1,5 @@
 {
-  "instructions": 48,
+  "budget": 48,
   "defaults": {
     "cyclic": {
       "states": 32
@@ -22,7 +22,7 @@
   "forall": [
     { "var": "states", "tuple": { "size": 9, "range": [0, "state_count"] } }
   ],
-  "let_row": {
+  "let_example": {
     "center": "states[0]",
     "successor": "(center + 1) % state_count",
     "next_state": "count(states, successor, 1) > 0 ? successor : center"

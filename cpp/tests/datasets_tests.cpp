@@ -32,7 +32,7 @@ TEST_CASE("available datasets include the expected built-ins") {
 
 TEST_CASE("built-in Datasets have the expected basic shapes") {
     const Dataset adder =
-        build_dataset_from_json(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}});
+        build_dataset_from_json(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}, {"budget", 2}});
     REQUIRE(adder.num_inputs == 2);
     REQUIRE(adder.num_outputs == 2);
     REQUIRE(adder.instruction_budget == 2);
@@ -54,12 +54,43 @@ TEST_CASE("loading rejects unknown Datasets") {
     REQUIRE_THROWS(build_dataset_from_json(nlohmann::json{{"type", "missing"}}));
 }
 
-TEST_CASE("max_examples does not sample a dataset") {
-    // Large domains are checked symbolically instead, so every dataset keeps its whole domain.
+TEST_CASE("the selector of a built-in Dataset rejects an unknown key, naming it") {
+    nlohmann::json budget_selector = default_dataset_selector("life");
+    REQUIRE(budget_selector.contains("budget"));
+    REQUIRE_FALSE(budget_selector.contains("instructions"));
+    budget_selector["budget"] = 9;
+    REQUIRE(build_dataset_from_json(budget_selector).instruction_budget == 9);
+
+    for (const char *key : {"instructions", "let_row", "budgte"}) {
+        require_throws_message(nlohmann::json{{"type", "adder"}, {key, 2}},
+                               std::string("unknown key in the dataset JSON: ") + key);
+    }
+    // `life` has no parameters, so its removed `max_examples` section is not read either.
     nlohmann::json life_selector = default_dataset_selector("life");
     life_selector["life"] = {{"max_examples", 4}, {"seed", 0}};
-    const Dataset life = build_dataset_from_json(life_selector);
-    REQUIRE(life.examples.size() == 512);
+    require_throws_message(life_selector, "unknown key in the dataset JSON: life");
+    // A section that a parameter path names is read, under either of its paths.
+    REQUIRE(build_dataset_from_json(nlohmann::json{{"type", "cyclic-compressed"}, {"cyclic", {{"states", 3}}}})
+                .examples.size() == 144);
+}
+
+TEST_CASE("a Quantified specification rejects an unknown key, naming it") {
+    const nlohmann::json definition = {
+        {"budget", 3},
+        {"num_inputs", 1},
+        {"num_outputs", 1},
+        {"forall", nlohmann::json::array({nlohmann::json{{"var", "a"}, {"range", {0, 2}}}})},
+        {"let_example", {{"b", "a"}}},
+        {"inputs", {"bit(a)"}},
+        {"outputs", {"bit(b)"}},
+    };
+    REQUIRE(build_dataset_from_json(definition).instruction_budget == 3);
+
+    for (const char *key : {"instructions", "let_row", "wehre"}) {
+        nlohmann::json unknown = definition;
+        unknown[key] = 2;
+        require_throws_message(unknown, std::string("unknown key in the dataset JSON: ") + key);
+    }
 }
 
 TEST_CASE("specific dataset examples match documented rules") {
@@ -88,7 +119,7 @@ TEST_CASE("specific dataset examples match documented rules") {
 TEST_CASE("compact deterministic parametric datasets are supported") {
     const Dataset excitable = build_dataset_from_json(nlohmann::json{
         {"type", "excitable"},
-        {"instructions", 32},
+        {"budget", 32},
         {"excitable", {{"states", 3}}},
     });
     REQUIRE(excitable.num_inputs == 18);
@@ -97,7 +128,7 @@ TEST_CASE("compact deterministic parametric datasets are supported") {
 
     const Dataset cyclic = build_dataset_from_json(nlohmann::json{
         {"type", "cyclic"},
-        {"instructions", 48},
+        {"budget", 48},
         {"cyclic", {{"states", 3}}},
     });
     REQUIRE(cyclic.num_inputs == 18);
@@ -106,7 +137,7 @@ TEST_CASE("compact deterministic parametric datasets are supported") {
 
     const Dataset excitable_compressed = build_dataset_from_json(nlohmann::json{
         {"type", "excitable-compressed"},
-        {"instructions", 12},
+        {"budget", 12},
         {"excitable-compressed", {{"states", 3}}},
     });
     REQUIRE(excitable_compressed.num_inputs == 8);
@@ -115,7 +146,7 @@ TEST_CASE("compact deterministic parametric datasets are supported") {
 
     const Dataset cyclic_compressed = build_dataset_from_json(nlohmann::json{
         {"type", "cyclic-compressed"},
-        {"instructions", 18},
+        {"budget", 18},
         {"cyclic-compressed", {{"states", 3}}},
     });
     REQUIRE(cyclic_compressed.num_inputs == 8);
@@ -138,14 +169,14 @@ TEST_CASE("Quantified specifications and their parameter constraints are evaluat
         "cyclic.states must be at least 2");
 
     const Dataset inline_quantified = build_dataset_from_json(nlohmann::json{
-        {"instructions", 3},
+        {"budget", 3},
         {"num_inputs", 2},
         {"num_outputs", 1},
         {"forall", nlohmann::json::array({
                        nlohmann::json{{"var", "a"}, {"range", {0, 2}}},
                        nlohmann::json{{"var", "b"}, {"range", {0, 2}}},
                    })},
-        {"let_row", {{"xor_val", "a ^ b"}}},
+        {"let_example", {{"xor_val", "a ^ b"}}},
         {"inputs", {"bit(a)", "bit(b)"}},
         {"outputs", {"bit(xor_val)"}},
     });
@@ -171,7 +202,7 @@ TEST_CASE("expression parser and native evaluator cover all operators and built-
              {"w", "required_bits(4)"},
              {"derived", "+offset + (flag ? 1 : 0)"},
          }},
-        {"instructions", "derived"},
+        {"budget", "derived"},
         {"num_inputs", "w + 2"},
         {"num_outputs", 12},
         {"forall",
@@ -179,7 +210,7 @@ TEST_CASE("expression parser and native evaluator cover all operators and built-
              nlohmann::json{{"var", "a"}, {"values", {1, 3}}},
              nlohmann::json{{"var", "cells"}, {"tuple", {{"size", 2}, {"range", {0, 2}}}}},
          })},
-        {"let_row",
+        {"let_example",
          {
              {"sum_cells", "cells[0] + cells[1]"},
              {"dyn_cell", "cells[a == 3 ? 1 : 0]"},
@@ -225,7 +256,7 @@ TEST_CASE("expression parser and dataset compiler reject invalid expressions and
 
     auto base_spec = []() -> nlohmann::json {
         return {
-            {"instructions", 1},
+            {"budget", 1},
             {"num_inputs", 1},
             {"num_outputs", 1},
             {"forall", nlohmann::json::array({nlohmann::json{{"var", "a"}, {"range", {0, 2}}}})},
@@ -241,10 +272,10 @@ TEST_CASE("expression parser and dataset compiler reject invalid expressions and
         REQUIRE_THROWS(build_dataset_from_json(s));
     }
 
-    // Cyclic let_row
+    // Cyclic let_example
     {
         nlohmann::json s = base_spec();
-        s["let_row"] = {{"x", "y + 1"}, {"y", "x + 1"}};
+        s["let_example"] = {{"x", "y + 1"}, {"y", "x + 1"}};
         s["outputs"] = {"bit(x)"};
         REQUIRE_THROWS(build_dataset_from_json(s));
     }
@@ -343,7 +374,7 @@ TEST_CASE("dataset expressions use wrapping 64-bit arithmetic with total shifts"
         "7 / (0 - 2) == 0 - 3 && 7 % (0 - 2) == 1",
     };
     nlohmann::json definition = {
-        {"instructions", 1},
+        {"budget", 1},
         {"num_inputs", 1},
         {"num_outputs", truths.size()},
         {"forall", nlohmann::json::array({nlohmann::json{{"var", "a"}, {"range", {0, 2}}}})},
@@ -365,7 +396,7 @@ TEST_CASE("dataset expressions use wrapping 64-bit arithmetic with total shifts"
 TEST_CASE("bits() wider than a scalar repeats the sign bit") {
     const std::size_t width = 70;
     nlohmann::json definition = {
-        {"instructions", 1},
+        {"budget", 1},
         {"num_inputs", 1},
         {"num_outputs", 2 * width},
         {"forall", nlohmann::json::array({nlohmann::json{{"var", "a"}, {"range", {0, 2}}}})},
@@ -383,7 +414,7 @@ TEST_CASE("bits() wider than a scalar repeats the sign bit") {
 
 TEST_CASE("Quantified specifications reject integers that do not fit and negative tuple sizes") {
     nlohmann::json definition = {
-        {"instructions", 1},
+        {"budget", 1},
         {"num_inputs", 1},
         {"num_outputs", 1},
         {"forall", nlohmann::json::array({nlohmann::json{{"var", "a"}, {"range", {0, 2}}}})},

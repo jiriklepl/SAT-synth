@@ -1,5 +1,5 @@
 {
-  "instructions": 10,
+  "budget": 10,
   "num_inputs": 4,
   "num_outputs": 4,
   "forall": [
@@ -8,7 +8,7 @@
     { "var": "b2", "range": [0, 2] },
     { "var": "b3", "range": [0, 2] }
   ],
-  "let_row": {
+  "let_example": {
     "alive_count": "b0 + b1 + b2 + b3"
   },
   "inputs": [

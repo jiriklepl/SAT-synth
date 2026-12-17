@@ -65,7 +65,7 @@ public:
         is_static_slot_[slot] = false;
     }
 
-    void bind_let_row(std::size_t slot, const Expr &ast) {
+    void bind_let_example(std::size_t slot, const Expr &ast) {
         if (is_static(ast)) {
             const std::int64_t val = static_value(ast);
             static_env_.scalars[slot] = val;
@@ -466,7 +466,7 @@ SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification
     }
 
     for (const auto &[slot, ast] : specification_->row_lets) {
-        lowering.bind_let_row(slot, *ast);
+        lowering.bind_let_example(slot, *ast);
     }
     if (specification_->where) domain_constraints_.push_back(lowering.to_bool(*specification_->where));
 

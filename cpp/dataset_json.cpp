@@ -4,18 +4,29 @@
 
 #include <cstddef>
 
+#include <algorithm>
+#include <array>
 #include <format>
 #include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
+
+namespace {
+
+// The keys of a Dataset JSON with explicit Examples.
+constexpr auto kExplicitExamplesKeys =
+    std::to_array<std::string_view>({"num_inputs", "num_outputs", "budget", "examples"});
+
+}  // namespace
 
 nlohmann::json dataset_to_json(const Dataset &dataset) {
     nlohmann::json result;
     result["num_inputs"] = dataset.num_inputs;
     result["num_outputs"] = dataset.num_outputs;
-    result["instructions"] = dataset.instruction_budget;
+    result["budget"] = dataset.instruction_budget;
     result["examples"] = nlohmann::json::array();
     for (const auto &example : dataset.examples) {
         nlohmann::json raw_example;
@@ -38,12 +49,17 @@ nlohmann::json dataset_to_json(const Dataset &dataset) {
 }
 
 Dataset load_explicit_examples(const nlohmann::json &definition) {
+    for (const auto &[key, _] : definition.items()) {
+        if (!std::ranges::contains(kExplicitExamplesKeys, key)) {
+            throw std::runtime_error(std::format("unknown key in the dataset JSON: {}", key));
+        }
+    }
     Dataset result;
     result.num_inputs = definition.at("num_inputs").get<int>();
     result.num_outputs = definition.at("num_outputs").get<int>();
-    result.instruction_budget = definition.value("instructions", kDefaultInstructionBudget);
+    result.instruction_budget = definition.value("budget", kDefaultInstructionBudget);
     if (result.num_inputs <= 0 || result.num_outputs <= 0 || result.instruction_budget < 0) {
-        throw std::runtime_error("Invalid num_inputs, num_outputs, or instructions");
+        throw std::runtime_error("Invalid num_inputs, num_outputs, or budget");
     }
 
     for (const auto &raw_ex : definition.at("examples")) {

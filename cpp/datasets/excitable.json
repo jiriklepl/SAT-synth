@@ -1,5 +1,5 @@
 {
-  "instructions": 32,
+  "budget": 32,
   "defaults": {
     "excitable": {
       "states": 8
@@ -22,7 +22,7 @@
   "forall": [
     { "var": "states", "tuple": { "size": 9, "range": [0, "state_count"] } }
   ],
-  "let_row": {
+  "let_example": {
     "center": "states[0]",
     "next_state": "center == 0 ? (count(states, 1, 1) > 0 ? 1 : 0) : (center == state_count - 1 ? 0 : center + 1)"
   },

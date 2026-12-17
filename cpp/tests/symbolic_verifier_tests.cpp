@@ -26,7 +26,7 @@ DatasetLoadOptions force_symbolic() {
 
 nlohmann::json xor_definition(int instruction_budget) {
     return nlohmann::json{
-        {"instructions", instruction_budget},
+        {"budget", instruction_budget},
         {"num_inputs", 2},
         {"num_outputs", 1},
         {"forall", nlohmann::json::array({
@@ -151,7 +151,7 @@ TEST_CASE("symbolic CEGIS reports unsatisfiable Quantified specifications") {
 
 TEST_CASE("symbolic CEGIS honours null don't-care outputs") {
     nlohmann::json definition = {
-        {"instructions", 0},
+        {"budget", 0},
         {"num_inputs", 2},
         {"num_outputs", 1},
         {"forall", nlohmann::json::array({
@@ -215,10 +215,10 @@ TEST_CASE("end-to-end symbolic synthesis and post-processing match the materiali
     sym_opts.seed = 42;
 
     nlohmann::json adder = default_dataset_selector("adder");
-    adder["instructions"] = 6;  // slightly non-minimal to exercise post-processing
+    adder["budget"] = 6;  // slightly non-minimal to exercise post-processing
 
     nlohmann::json sloppy = default_dataset_selector("sloppy-adder");
-    sloppy["instructions"] = 8;
+    sloppy["budget"] = 8;
 
     nlohmann::json gol1 = default_dataset_selector("gol1");
 
@@ -244,7 +244,7 @@ TEST_CASE("end-to-end symbolic synthesis and post-processing match the materiali
 TEST_CASE("local window SAT resynthesis refines against symbolic counterexamples") {
     // OUT0 = I0 ^ I1 ^ I2 (3-input parity)
     nlohmann::json definition = {
-        {"instructions", 4},
+        {"budget", 4},
         {"num_inputs", 3},
         {"num_outputs", 1},
         {"forall", nlohmann::json::array({
@@ -296,9 +296,9 @@ TEST_CASE("symbolic datasets reject operations that need every example") {
 TEST_CASE("symbolic lowering matches native evaluation across all scalar and boolean operators") {
     // Exercises every BinaryOp, UnaryOp, Ternary, Popcount, Count, TupleIndex (static & dynamic),
     // Quantifier::Range, Quantifier::Values, Quantifier::Tuple, and where filtering in both
-    // let_row (Lowering::to_int) and outputs (Lowering::to_bool / Lowering::emit).
+    // let_example (Lowering::to_int) and outputs (Lowering::to_bool / Lowering::emit).
     nlohmann::json definition = {
-        {"instructions", 6},
+        {"budget", 6},
         {"let", {{"w", "required_bits(4)"}}},
         {"num_inputs", "2 + w + 6"},
         {"num_outputs", 18},
@@ -308,7 +308,7 @@ TEST_CASE("symbolic lowering matches native evaluation across all scalar and boo
              nlohmann::json{{"var", "b"}, {"values", {0, 1, 2, 3}}},
              nlohmann::json{{"var", "cells"}, {"tuple", {{"size", 3}, {"range", {0, 4}}}}},
          })},
-        {"let_row",
+        {"let_example",
          {
              // Relational operators evaluated as integers via Lowering::to_int:
              {"r_eq", "a == b"},
@@ -425,7 +425,7 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
     // Dynamic required_bits() must be rejected by SymbolicVerifier
     {
         nlohmann::json bad_req_bits = {
-            {"instructions", 1},
+            {"budget", 1},
             {"num_inputs", 1},
             {"num_outputs", 1},
             {"forall", nlohmann::json::array({nlohmann::json{{"var", "a"}, {"range", {1, 3}}}})},
@@ -439,7 +439,7 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
     // Dynamic count() start index must be rejected by SymbolicVerifier
     {
         nlohmann::json bad_count_start = {
-            {"instructions", 1},
+            {"budget", 1},
             {"num_inputs", 2},
             {"num_outputs", 1},
             {"forall",
@@ -457,7 +457,7 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
     // Dynamic bits() width must be rejected by SymbolicVerifier
     {
         nlohmann::json bad_bits_width = {
-            {"instructions", 1},
+            {"budget", 1},
             {"num_inputs", 1},
             {"num_outputs", 1},
             {"forall", nlohmann::json::array({nlohmann::json{{"var", "a"}, {"range", {1, 2}}}})},
@@ -471,7 +471,7 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
     // Mismatched ternary emitter branch widths must be rejected by SymbolicVerifier
     {
         nlohmann::json bad_ternary_emit = {
-            {"instructions", 1},
+            {"budget", 1},
             {"num_inputs", 1},
             {"num_outputs", 1},
             {"forall", nlohmann::json::array({nlohmann::json{{"var", "a"}, {"range", {0, 2}}}})},
