@@ -1,4 +1,4 @@
-# gol on the rows with alive = 0, i.e. [sum = 3]; I6 (alive) is not read
+# gol on the examples with alive = 0, i.e. [sum = 3]; I6 (alive) is not read
 # best known program: gol-gates-14.txt with T10: OR(I6, T5) replaced by T5
 T0: AND(I1, I3)
 T1: AND(I0, I2)
