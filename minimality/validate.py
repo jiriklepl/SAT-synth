@@ -47,10 +47,10 @@ def minimum_by_encoding(table, lut3, limit, solver, workdir):
         return 1  # XOR(s, s); the encoder only has instructions over distinct sources
     if is_trivial(table, lut3):
         return 0
-    rows = sorted(table.items())
+    examples = sorted(table.items())
     cnf = workdir / "f.cnf"
     for m in range(1, limit + 1):
-        encode.write_cnf(cnf, rows, m, set(encode.DEFAULT_SYM), lut3)
+        encode.write_cnf(cnf, examples, m, set(encode.DEFAULT_SYM), lut3)
         result = subprocess.run([*solver, str(cnf)], capture_output=True, text=True, check=False)
         lines = result.stdout.splitlines()
         if "s SATISFIABLE" in lines:
@@ -93,7 +93,7 @@ def main():
                 continue
             mine = minimum_by_encoding(table, args.lut3, limit, solver, workdir)
             reference = minimum_by_sat_synth(args.binary, table, args.lut3, limit, workdir)
-            line = f"trial {trial}: rows={len(table)} encode.py={mine} sat_synth_cpp={reference}"
+            line = f"trial {trial}: examples={len(table)} encode.py={mine} sat_synth_cpp={reference}"
             assert mine == reference, line
             agreed += 1
             if not args.lut3 and mine is not None:

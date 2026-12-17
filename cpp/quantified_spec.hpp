@@ -144,7 +144,7 @@ struct Quantifier {
 };
 
 // Compiled, immutable form of a Quantified specification. It can be enumerated natively (exact regime),
-// sampled, evaluated at a single point, or lowered to quantifier-free Z3 by `SymbolicVerifier`.
+// sampled, evaluated at a single assignment, or lowered to quantifier-free Z3 by `SymbolicVerifier`.
 struct QuantifiedSpecification {
     EvalEnv env;                         // static slots hold resolved values; other slots are scratch
     std::size_t static_slot_count = 0;   // scalar slots below this index are compile-time constants
@@ -159,7 +159,7 @@ struct QuantifiedSpecification {
     std::size_t domain_size = 1;         // saturated upper bound on the number of rows (ignores `where`)
 
     // Evaluates the example at the assignment currently stored in `scratch` (nullopt if filtered by `where`).
-    std::optional<Example> evaluate_point(EvalEnv &scratch) const;
+    std::optional<Example> example_at(EvalEnv &scratch) const;
     // Overwrites the quantified variables in `scratch` with a uniformly random in-domain assignment.
     void assign_random(EvalEnv &scratch, std::mt19937_64 &rng) const;
 };
@@ -167,5 +167,5 @@ struct QuantifiedSpecification {
 // Evaluates a scalar expression natively (used for static widths/indices and by the symbolic lowering).
 std::int64_t evaluate_scalar(const Expr &expr, const EvalEnv &env);
 
-// Deterministic initial counterexample basis: domain corners followed by random in-domain points.
+// Deterministic initial counterexample basis: domain corners followed by random assignments in the domain.
 std::vector<Example> seed_basis(const QuantifiedSpecification &specification, std::size_t count, unsigned seed);

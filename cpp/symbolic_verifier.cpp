@@ -579,7 +579,7 @@ std::vector<Example> SymbolicVerifier::find_counterexamples(const Program &progr
             }
         }
 
-        std::optional<Example> primary = specification_->evaluate_point(env);
+        std::optional<Example> primary = specification_->example_at(env);
         if (!primary.has_value()) {
             throw std::runtime_error("symbolic counterexample violates the dataset's where clause");
         }
@@ -595,7 +595,7 @@ std::vector<Example> SymbolicVerifier::find_counterexamples(const Program &progr
         if (counterexamples.size() < target_count) {
             auto try_neighbor = [&](EvalEnv &candidate_env) {
                 if (counterexamples.size() >= target_count) return;
-                std::optional<Example> neighbor = specification_->evaluate_point(candidate_env);
+                std::optional<Example> neighbor = specification_->example_at(candidate_env);
                 if (!neighbor.has_value()) return;
                 if (seen_inputs.contains(neighbor->inputs)) return;
                 if (!verify_program(program, std::span<const Example>(&*neighbor, 1), num_inputs, num_outputs).empty()) {

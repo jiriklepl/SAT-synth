@@ -5,7 +5,7 @@
 
 For each size m the minimum-circuit CNF of encode.py is solved, either whole or (from --cube-from on) as the
 cubes of cubes.py, in parallel.  The first size with a model ends the run: its circuit is decoded, checked on
-the care rows and printed.  If every size is unsatisfiable, no circuit with at most the largest size exists.
+the Examples and printed.  If every size is unsatisfiable, no circuit with at most the largest size exists.
 
 The solver is any command that takes a DIMACS file as its last argument and follows the SAT competition
 conventions (exit status 10 / 20, or an `s SATISFIABLE` / `s UNSATISFIABLE` line, and the model in `v` lines).
@@ -74,7 +74,7 @@ def main():
     ap.add_argument("--out", required=True, help="result table (TSV), one line per solver run")
     args = ap.parse_args()
 
-    rows = encode.rows_from_arguments(args)
+    examples = encode.examples_from_arguments(args)
     sym = encode.parse_sym(args.sym)
     command = shlex.split(args.solver)
     gates = [int(g) for g in args.cube_gates.split(",")]
@@ -86,11 +86,11 @@ def main():
     with Path(args.out).open("w") as table:
         table.write(f"# dataset={Path(args.dataset).name} fix={','.join(args.fix) or '-'} lut3={args.lut3} "
                     f"cube_from={args.cube_from} cube_gates={args.cube_gates} solver={Path(command[0]).name}\n")
-        table.write(f"# inputs={len(rows[0][0])} care_rows={len(rows)} sym={','.join(sorted(sym))}\n")
+        table.write(f"# inputs={len(examples[0][0])} care_rows={len(examples)} sym={','.join(sorted(sym))}\n")
         table.write("size\tcube\tverdict\tseconds\tlabel\n")
         for m in args.sizes:
             cnf = workdir / f"m{m}.cnf"
-            nvars, nclauses = encode.write_cnf(cnf, rows, m, sym, args.lut3, comment=f"dataset={args.dataset}")
+            nvars, nclauses = encode.write_cnf(cnf, examples, m, sym, args.lut3, comment=f"dataset={args.dataset}")
             if args.cube_from is not None and m >= args.cube_from:
                 tasks = cubes.split(cnf, workdir / f"m{m}.cubes", gates)
             else:
@@ -113,10 +113,10 @@ def main():
             if "SAT" in verdicts:
                 task, result = next((t, r) for t, r in zip(tasks, results, strict=True) if r[0] == "SAT")
                 # A cube keeps the variables of the CNF it was cut from, so the map of that CNF decodes it.
-                lines, care_rows, bad = decode.decode(cnf, result[2].read_text())
+                lines, example_count, bad = decode.decode(cnf, result[2].read_text())
                 if bad:
-                    sys.exit(f"m={m}: the model of {task[0]} decodes to a circuit that is wrong on {bad} rows")
-                print(f"# {m} instructions, correct on all {care_rows} care rows")
+                    sys.exit(f"m={m}: the model of {task[0]} decodes to a Program that is wrong on {bad} Examples")
+                print(f"# Length {m}, correct on all {example_count} Examples")
                 print("\n".join(lines))
                 table.write(f"# circuit with {m} instructions found\n")
                 return 10

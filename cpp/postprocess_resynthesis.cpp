@@ -221,10 +221,10 @@ SynthesisResult synthesize(const WindowFunction &function, std::size_t program_l
     z3::context ctx;
     z3::solver solver = make_solver(ctx);
     add_exprs(solver, build_program(ctx, shape, EncodingOptions{}));
-    const PackedTestEncoding test = build_packed_test(ctx, inputs, "window", shape, EncodingOptions{});
-    add_exprs(solver, test.constraints);
+    const PackedBatchEncoding batch = build_packed_batch(ctx, inputs, "window", shape, EncodingOptions{});
+    add_exprs(solver, batch.constraints);
     for (std::size_t idx = 0; idx < function.num_outputs; ++idx) {
-        solver.add((test.outputs[idx] & packed_mask_value(ctx, care[idx])) ==
+        solver.add((batch.outputs[idx] & packed_mask_value(ctx, care[idx])) ==
                    packed_mask_value(ctx, expected[idx] & care[idx]));
     }
     if (timeout_ms.has_value()) solver.set("timeout", static_cast<unsigned>(*timeout_ms));

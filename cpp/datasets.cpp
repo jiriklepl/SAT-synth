@@ -768,7 +768,7 @@ std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const 
 
 // Calls `visit` with `scratch` set to every quantifier assignment; the first quantifier varies slowest.
 template <typename Visit>
-void for_each_point(const QuantifiedSpecification &specification, EvalEnv &scratch, const Visit &visit) {
+void for_each_assignment(const QuantifiedSpecification &specification, EvalEnv &scratch, const Visit &visit) {
     const auto run = [&specification, &visit, &scratch](this const auto &self, std::size_t q_idx) -> void {
         if (q_idx == specification.quantifiers.size()) {
             visit(scratch);
@@ -860,7 +860,7 @@ std::int64_t evaluate_scalar(const Expr &expr, const EvalEnv &env) {
     return eval_scalar(expr, env);
 }
 
-std::optional<Example> QuantifiedSpecification::evaluate_point(EvalEnv &scratch) const {
+std::optional<Example> QuantifiedSpecification::example_at(EvalEnv &scratch) const {
     for (const auto &[slot, ast] : row_lets) {
         scratch.scalars[slot] = eval_scalar(*ast, scratch);
     }
@@ -922,7 +922,7 @@ void assign_corner(const QuantifiedSpecification &specification, EvalEnv &env, b
     }
 }
 
-// Random points may repeat or fall outside the `where` clause, so sampling gets this many attempts per requested
+// Random assignments may repeat or fall outside the `where` clause, so sampling gets this many attempts per requested
 // example, and some more to fill a small basis.
 constexpr std::size_t kSeedAttemptsPerExample = 64;
 constexpr std::size_t kSeedExtraAttempts = 256;
@@ -937,7 +937,7 @@ std::vector<Example> seed_basis(const QuantifiedSpecification &specification, st
 
     auto add_current = [&]() {
         if (basis.size() >= count) return;
-        std::optional<Example> example = specification.evaluate_point(env);
+        std::optional<Example> example = specification.example_at(env);
         if (!example.has_value()) return;
         if (seen.insert(example->inputs).second) basis.push_back(std::move(*example));
     };
@@ -1017,8 +1017,8 @@ Dataset build_dataset_from_json(const nlohmann::json &description, const Dataset
 
     if (compiled->domain_size <= options.max_materialized_examples) {
         EvalEnv env = compiled->env;
-        for_each_point(*compiled, env, [&dataset, compiled](EvalEnv &point) {
-            if (auto example = compiled->evaluate_point(point)) {
+        for_each_assignment(*compiled, env, [&dataset, compiled](EvalEnv &assignment) {
+            if (auto example = compiled->example_at(assignment)) {
                 dataset.examples.push_back(std::move(*example));
             }
         });

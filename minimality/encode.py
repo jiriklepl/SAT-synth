@@ -2,6 +2,7 @@
 """CNF for "is there a MINIMUM-SIZE circuit of exactly m instructions for this dataset?"
 
 Reads the JSON of `sat_synth_cpp --dump-dataset` (single output) and writes DIMACS plus a variable map.
+Examples whose Output is a Don't-care constrain nothing and are dropped; "Examples" below are the others.
 README.md in this directory argues why each constraint is sound and how the results were obtained.
 
 Sources are numbered as in sat_synth_cpp: 0 is the constant one, 1..n the inputs, n+1.. the instructions.
@@ -10,7 +11,7 @@ The output is the last instruction.
 Gates (default): AND / OR / XOR over two distinct sources.
   s[i][j,k]  instruction i reads sources j < k                       (exactly one pair)
   p[i], q[i] its value on operands (0,1)/(1,0) and on (1,1); p|q      (AND 01, OR 11, XOR 10; (0,0) gives 0)
-  x[i][t]    its value on care row t (the last instruction's values are the target, i.e. constants)
+  x[i][t]    its value on Example t (the last instruction's values are the target, i.e. constants)
 
 --lut3: a lookup table over three distinct sources j < k < l (never the constant), 8 table bits.
 
@@ -22,7 +23,7 @@ on by --sym (comma separated, default all):
   inputs    every input that the target depends on is read
   const     the constant one is only an operand of XOR (AND(1,y) = y, OR(1,y) = 1)            [gates]
   reapply   if instruction i' reads instruction i and an operand of i, exactly one of them is XOR  [gates]
-  distinct  an instruction differs on some care row from: 0, 1, every input, the target
+  distinct  an instruction differs on some Example from: 0, 1, every input, the target
   distinct2 ... and from every other instruction
   normal    every table but the last maps (0,0,0) to 0, and depends on its last operand        [lut3]
   count     (not a restriction, a consequence of used + inputs spelled out for the solver) the operand slots
@@ -70,9 +71,9 @@ def neg(lit):
     return (not lit) if isinstance(lit, bool) else -lit
 
 
-def load_rows(path, fix):
+def load_examples(path, fix):
     data = json.loads(Path(path).read_text())
-    rows = []
+    examples = []
     for ex in data["examples"]:
         if len(ex["outputs"]) != 1:
             sys.exit("single-output datasets only")
@@ -82,20 +83,20 @@ def load_rows(path, fix):
         if any(ins[i] != v for i, v in fix.items()):
             continue
         ins = tuple(v for i, v in enumerate(ins) if i not in fix)
-        rows.append((ins, int(bool(ex["outputs"][0]))))
+        examples.append((ins, int(bool(ex["outputs"][0]))))
     table = {}
-    for ins, out in rows:
+    for ins, out in examples:
         if table.setdefault(ins, out) != out:
-            sys.exit("contradictory rows")
+            sys.exit("contradictory Examples")
     return sorted(table.items())
 
 
-def essential_inputs(rows, n):
+def essential_inputs(examples, n):
     """Inputs on which every completion of the partial function depends."""
-    table = dict(rows)
+    table = dict(examples)
     result = []
     for i in range(n):
-        for ins, out in rows:
+        for ins, out in examples:
             flipped = ins[:i] + (1 - ins[i],) + ins[i + 1:]
             if flipped in table and table[flipped] != out:
                 result.append(i)
@@ -109,9 +110,9 @@ def exactly_one(cnf, lits):
         cnf.add(-a, -b)
 
 
-def encode(rows, n, m, sym, lut3):
+def encode(examples, n, m, sym, lut3):
     cnf = CNF()
-    T = len(rows)
+    T = len(examples)
     arity = 3 if lut3 else 2
     first = 1 if lut3 else 0  # lowest source that may be an operand
 
@@ -124,9 +125,9 @@ def encode(rows, n, m, sym, lut3):
         if source == 0:
             return True
         if source <= n:
-            return bool(rows[t][0][source - 1])
+            return bool(examples[t][0][source - 1])
         i = source - n - 1
-        return bool(rows[t][1]) if i == m - 1 else x[i][t]
+        return bool(examples[t][1]) if i == m - 1 else x[i][t]
 
     sel = []  # sel[i][operands] -> var
     top = []  # top[i][k]: the largest operand of i is k
@@ -179,11 +180,11 @@ def encode(rows, n, m, sym, lut3):
             cnf.add(*readers(src(i)))
 
     if "inputs" in sym:
-        for j in essential_inputs(rows, n):
+        for j in essential_inputs(examples, n):
             cnf.add(*readers(j + 1))
 
     if "count" in sym and "used" in sym and "inputs" in sym:
-        mandatory = {j + 1 for j in essential_inputs(rows, n)} | {src(i) for i in range(m - 1)}
+        mandatory = {j + 1 for j in essential_inputs(examples, n)} | {src(i) for i in range(m - 1)}
         extra = []
         seen = {}  # source -> "an instruction so far reads it"
         for i in range(m):
@@ -348,12 +349,12 @@ def lex_less(cnf, guard, a, b, tag):
         eq = nxt
 
 
-def check_needs_instructions(rows, lut3):
+def check_needs_instructions(examples, lut3):
     """Exit unless the target needs at least one instruction: it is no constant and no input (nor, for tables,
     the complement of one).  The CNF for m instructions does not cover that case."""
-    n = len(rows[0][0])
-    target = [out for _, out in rows]
-    trivial = [[1] * len(rows), [0] * len(rows)] + [[ins[j] for ins, _ in rows] for j in range(n)]
+    n = len(examples[0][0])
+    target = [out for _, out in examples]
+    trivial = [[1] * len(examples), [0] * len(examples)] + [[ins[j] for ins, _ in examples] for j in range(n)]
     if lut3:
         trivial += [[1 - v for v in col] for col in trivial[2:]]
     if target in trivial:
@@ -373,17 +374,17 @@ def parse_sym(text):
     return sym
 
 
-def write_cnf(path, rows, m, sym, lut3, comment=""):
+def write_cnf(path, examples, m, sym, lut3, comment=""):
     """Encode and write `path` and `path`.map.json; returns (variables, clauses)."""
-    n = len(rows[0][0])
-    cnf = encode(rows, n, m, sym, lut3)
+    n = len(examples[0][0])
+    cnf = encode(examples, n, m, sym, lut3)
     with open(path, "w") as out:
         out.write(f"c {comment} m={m} lut3={lut3} sym={sorted(sym)}\n")
         out.write(f"p cnf {cnf.nvars} {len(cnf.clauses)}\n")
         out.writelines(" ".join(map(str, clause)) + " 0\n"
                        for clause in sorted(cnf.clauses, key=lambda c: (len(c), c)))
     Path(f"{path}.map.json").write_text(
-        json.dumps({"n": n, "m": m, "lut3": lut3, "rows": rows, "names": cnf.names}))
+        json.dumps({"n": n, "m": m, "lut3": lut3, "rows": examples, "names": cnf.names}))
     return cnf.nvars, len(cnf.clauses)
 
 
@@ -393,17 +394,17 @@ def add_dataset_arguments(ap):
     ap.add_argument("--lut3", action="store_true", help="three-input lookup tables in place of two-input gates")
     ap.add_argument("--sym", default=",".join(DEFAULT_SYM), help="minimum-circuit constraints, or none")
     ap.add_argument("--rows", type=int, default=0,
-                    help="keep only this many care rows, sampled with --seed.  A circuit for all rows is one for "
-                         "the sample, so UNSAT on the sample (for every m up to M) carries over")
+                    help="keep only this many Examples, sampled with --seed.  A Program correct on all Examples is "
+                         "correct on the sample, so UNSAT on the sample (for every m up to M) carries over")
     ap.add_argument("--seed", type=int, default=0)
 
 
-def rows_from_arguments(args):
-    rows = load_rows(args.dataset, parse_fix(args.fix))
-    if args.rows and args.rows < len(rows):
-        rows = sorted(random.Random(args.seed).sample(rows, args.rows))
-    check_needs_instructions(rows, args.lut3)
-    return rows
+def examples_from_arguments(args):
+    examples = load_examples(args.dataset, parse_fix(args.fix))
+    if args.rows and args.rows < len(examples):
+        examples = sorted(random.Random(args.seed).sample(examples, args.rows))
+    check_needs_instructions(examples, args.lut3)
+    return examples
 
 
 def main():
@@ -413,12 +414,12 @@ def main():
     ap.add_argument("-o", required=True, help="output .cnf (the variable map goes to <output>.map.json)")
     args = ap.parse_args()
 
-    rows = rows_from_arguments(args)
+    examples = examples_from_arguments(args)
     sym = parse_sym(args.sym)
-    nvars, nclauses = write_cnf(args.o, rows, args.m, sym, args.lut3,
+    nvars, nclauses = write_cnf(args.o, examples, args.m, sym, args.lut3,
                                 comment=f"dataset={args.dataset} fix={parse_fix(args.fix)}")
-    n = len(rows[0][0])
-    print(f"{args.o}: inputs={n} rows={len(rows)} essential={essential_inputs(rows, n)} "
+    n = len(examples[0][0])
+    print(f"{args.o}: inputs={n} examples={len(examples)} essential={essential_inputs(examples, n)} "
           f"vars={nvars} clauses={nclauses}", file=sys.stderr)
 
 

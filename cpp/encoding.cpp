@@ -96,7 +96,7 @@ z3::expr selector_bool(z3::context &ctx, const char *selector, int idx, std::siz
     return ctx.bool_const(std::format("{}_{}_eq_{}", selector, idx, source).c_str());
 }
 
-// A variable of the test `tag`: the value of an operand, an instruction or an output on all of its examples.
+// A variable of the batch `tag`: the value of an operand, an instruction or an output on all of its examples.
 z3::expr test_var(z3::context &ctx, const char *name, const std::string &tag, int idx, unsigned width) {
     return bv_const(ctx, std::format("{}_{}_{}", name, tag, idx), width);
 }
@@ -376,8 +376,8 @@ z3::expr constrain_operand(z3::context &ctx, const char *selector, int idx, std:
 }
 
 // The values of the constant, the inputs and every instruction of the program on `packed`, and of its outputs.
-PackedTestEncoding build_test(z3::context &ctx, ExprCache &cache, const PackedExamples &packed, const std::string &tag,
-                              const ProgramShape &shape, const EncodingOptions &options) {
+PackedBatchEncoding build_batch(z3::context &ctx, ExprCache &cache, const PackedExamples &packed,
+                                const std::string &tag, const ProgramShape &shape, const EncodingOptions &options) {
     std::vector<z3::expr> constraints;
     std::vector<z3::expr> values;
     values.push_back(bv_val(cache, all_ones(packed.width)));
@@ -467,24 +467,25 @@ std::vector<z3::expr> build_program(z3::context &ctx, const ProgramShape &shape,
     return constraints;
 }
 
-PackedTestEncoding build_packed_test(z3::context &ctx, std::span<const PackedMask> input_masks, const std::string &tag,
-                                     const ProgramShape &shape, const EncodingOptions &options, ProfileData *profile) {
+PackedBatchEncoding build_packed_batch(z3::context &ctx, std::span<const PackedMask> input_masks,
+                                       const std::string &tag, const ProgramShape &shape,
+                                       const EncodingOptions &options, ProfileData *profile) {
     if (input_masks.size() != static_cast<std::size_t>(shape.num_inputs)) {
-        throw std::runtime_error("packed test input count does not match program shape");
+        throw std::runtime_error("packed batch input count does not match program shape");
     }
     if (input_masks.empty()) {
-        throw std::runtime_error("packed test inputs must be non-empty");
+        throw std::runtime_error("packed batch inputs must be non-empty");
     }
     PackedExamples packed;
     packed.width = input_masks.front().width();
     packed.input_masks.assign(input_masks.begin(), input_masks.end());
     for (const auto &mask : packed.input_masks) {
         if (mask.width() != packed.width) {
-            throw std::runtime_error("packed test input mask width mismatch");
+            throw std::runtime_error("packed batch input mask width mismatch");
         }
     }
     ExprCache cache(ctx, profile);
-    return build_test(ctx, cache, packed, tag, shape, options);
+    return build_batch(ctx, cache, packed, tag, shape, options);
 }
 
 z3::expr packed_mask_value(z3::context &ctx, const PackedMask &mask) {
@@ -536,7 +537,7 @@ void add_example_constraints(z3::context &ctx, z3::solver &solver, std::span<con
 
     const auto encoding_start = Clock::now();
     ExprCache cache(ctx, profile);
-    const auto [constraints, outputs] = build_test(ctx, cache, packed, tag, shape, options);
+    const auto [constraints, outputs] = build_batch(ctx, cache, packed, tag, shape, options);
     add_exprs(solver, constraints);
     for (std::size_t out_idx = 0; out_idx < outputs.size(); ++out_idx) {
         const z3::expr expected = bv_val(cache, packed.output_values[out_idx]);

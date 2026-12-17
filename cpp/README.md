@@ -98,7 +98,7 @@ A Dataset JSON file either lists explicit `examples` or gives a Quantified speci
   - `{"var": "x", "range": ["<start_expr>", "<end_expr>"]}`: Scalar integer in `[start, end - 1]`.
   - `{"var": "x", "values": ["<expr1>", "<expr2>", ...]}`: Scalar integer taking each listed value in order.
   - `{"var": "x", "tuple": {"size": "<size_expr>", "range": ["<start_expr>", "<end_expr>"]}}`: Tuple of `size` integers each in `[start, end - 1]`.
-- **`let_row`** *(object, optional)*: Per-row intermediate scalar bindings `{"<name>": "<expr>"}` evaluated in dependency order for each point.
+- **`let_row`** *(object, optional)*: Per-assignment intermediate scalar bindings `{"<name>": "<expr>"}` evaluated in dependency order for each assignment of the `forall` variables.
 - **`where`** *(expression string, optional)*: Boolean domain filter predicate. Only assignments where `where` evaluates to non-zero are included.
 - **`inputs`** / **`outputs`** *(array of expression strings)*: Bit-emitting expressions defining the circuit inputs and expected outputs (`null` denotes a don't-care output bit).
 
@@ -207,7 +207,7 @@ Each round derives single-step rewrites (*candidates*) of the programs in the be
 
 `--post-process-beam-candidates` caps the candidates kept per generator and beam state, and `--generator-timeout` caps the time each generator spends per beam state.
 
-Generators only guarantee that a candidate is correct on the example basis. For materialized datasets that is the whole truth table. For quantified datasets that are solved symbolically, the basis is the CEGIS basis plus 4096 sampled rows, and the search proves candidates with the symbolic verifier best first and only until the beam is full; counterexamples of rejected candidates join the basis.
+Generators only guarantee that a candidate is correct on the example basis. For Materialized Datasets that is every Example. For Quantified specifications that are solved symbolically, the basis is the CEGIS basis plus 4096 sampled Examples, and the search proves candidates with the symbolic verifier best first and only until the beam is full; counterexamples of rejected candidates join the basis.
 
 ### Candidate generators
 

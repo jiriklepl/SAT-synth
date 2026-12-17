@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Turn a model of an encode.py CNF into a sat_synth_cpp program and check it on the care rows.
+"""Turn a model of an encode.py CNF into a sat_synth_cpp program and check it on the encoded Examples.
 
     decode.py FILE.cnf SOLVER_OUTPUT
 
 SOLVER_OUTPUT is what a SAT solver printed (the model is read from its `v` lines) or a bare list of literals.
 The program goes to stdout in the format that `sat_synth_cpp --assume` reads; the exit status is 1 if the
-program is wrong on a care row.
+program is wrong on an Example.
 """
 
 from __future__ import annotations
@@ -26,9 +26,9 @@ def read_model(text):
 
 
 def decode(cnf_path, model_text):
-    """Returns (program lines, number of care rows, number of care rows the program gets wrong)."""
+    """Returns (program lines, number of Examples, number of Examples the program gets wrong)."""
     info = json.loads(Path(f"{cnf_path}.map.json").read_text())
-    n, m, lut3, rows, names = info["n"], info["m"], info["lut3"], info["rows"], info["names"]
+    n, m, lut3, examples, names = info["n"], info["m"], info["lut3"], info["rows"], info["names"]
     true = read_model(model_text)
 
     def on(name):
@@ -49,7 +49,7 @@ def decode(cnf_path, model_text):
             program.append((_GATES[int(on(f"p{i}")), int(on(f"q{i}"))], None, ops))
 
     bad = 0
-    for ins, out in rows:
+    for ins, out in examples:
         values = [1, *ins]
         for op, table, ops in program:
             a = [values[o] for o in ops]
@@ -68,13 +68,13 @@ def decode(cnf_path, model_text):
         args = ", ".join(name_of(o) for o in ops)
         lines.append(f"T{i}: {op}({args})" if table is None else f"T{i}: LUT3(0x{table:02x}, {args})")
     lines.append(f"OUT0: T{m - 1}")
-    return lines, len(rows), bad
+    return lines, len(examples), bad
 
 
 def main():
     lines, total, bad = decode(sys.argv[1], Path(sys.argv[2]).read_text())
     print("\n".join(lines))
-    print(f"# mismatches on {total} care rows: {bad}", file=sys.stderr)
+    print(f"# mismatches on {total} Examples: {bad}", file=sys.stderr)
     return 1 if bad else 0
 
 

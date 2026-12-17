@@ -13,16 +13,16 @@
 #include <string_view>
 #include <vector>
 
-struct PackedTestEncoding {
+struct PackedBatchEncoding {
     std::vector<z3::expr> constraints;
     std::vector<z3::expr> outputs;
 };
 
 std::vector<z3::expr> build_program(z3::context &ctx, const ProgramShape &shape, const EncodingOptions &options,
                                     ProfileData *profile = nullptr);
-PackedTestEncoding build_packed_test(z3::context &ctx, std::span<const PackedMask> input_masks, const std::string &tag,
-                                     const ProgramShape &shape, const EncodingOptions &options,
-                                     ProfileData *profile = nullptr);
+PackedBatchEncoding build_packed_batch(z3::context &ctx, std::span<const PackedMask> input_masks,
+                                       const std::string &tag, const ProgramShape &shape,
+                                       const EncodingOptions &options, ProfileData *profile = nullptr);
 z3::expr packed_mask_value(z3::context &ctx, const PackedMask &mask);
 std::vector<z3::expr> build_assumption_constraints(z3::context &ctx, const ProgramShape &shape,
                                                    const Assumptions &assumptions);
