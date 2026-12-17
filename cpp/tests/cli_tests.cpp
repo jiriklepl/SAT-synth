@@ -220,6 +220,19 @@ TEST_CASE("usage text mentions main input modes") {
     REQUIRE(out.str().contains("--max-materialized-examples"));
 }
 
+TEST_CASE("usage text describes --assume as a program text file of fixed Instructions and Outputs") {
+    std::ostringstream out;
+    print_usage(out);
+    // Collapse whitespace so that the description reads the same however cxxopts wraps it.
+    std::istringstream help(out.str());
+    std::string usage;
+    for (std::string word; help >> word;) {
+        usage += usage.empty() ? word : " " + word;
+    }
+    REQUIRE(usage.contains("--assume arg Path to a program text file whose Instructions and Outputs are fixed "
+                           "(a complete program is only checked), or - for stdin"));
+}
+
 TEST_CASE("CLI parses max-materialized-examples, batching, seed, do-all, and dump-dataset") {
     const char *argv[] = {
         "sat_synth_cpp",

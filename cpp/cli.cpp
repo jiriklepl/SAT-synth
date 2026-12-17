@@ -96,7 +96,7 @@ cxxopts::Options make_options() {
     options.add_options()
         ("config", "Path to a JSON config", cxxopts::value<std::string>())
         ("dataset", "Choose a built-in dataset config", cxxopts::value<std::string>())
-        ("assume", "Path to a text file with assumed program bits, or - for stdin", cxxopts::value<std::string>())
+        ("assume", "Path to a program text file whose Instructions and Outputs are fixed (a complete program is only checked), or - for stdin", cxxopts::value<std::string>())
         ("list-datasets", "List built-in datasets")
         ("dump-dataset", "Print the generated dataset JSON and exit")
         ("make-smt2", "Output the problem in SMT-LIB2 format and exit")
