@@ -171,7 +171,7 @@ class ReferenceProgramTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(f"error: argument --states: {error}", result.stderr)
 
-    def test_a_state_count_other_than_the_default_runs_with_a_matching_config(self) -> None:
+    def test_a_state_count_other_than_the_default_runs_with_a_matching_dataset_file(self) -> None:
         for name in ["excitable", "cyclic"]:
             with self.subTest(name=name), tempfile.NamedTemporaryFile("w", suffix=".json") as dataset_file:
                 program = self.build("--dataset", name, "--states", "3")

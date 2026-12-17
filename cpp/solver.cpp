@@ -105,7 +105,7 @@ std::vector<std::size_t> timed_verify_program_packed(const Program &program, con
     return mismatches;
 }
 
-// Examples of the whole quantified domain on which `program` is wrong; the verifier keeps the time itself.
+// Counterexamples to `program` from the whole quantified domain; the verifier keeps the time itself.
 std::vector<Example> symbolic_counterexamples(SymbolicVerifier &verifier, const Program &program,
                                               std::size_t max_counterexamples, ProfileData *profile) {
     return verifier.find_counterexamples(program, max_counterexamples, std::nullopt, profile);

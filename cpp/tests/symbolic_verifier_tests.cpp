@@ -24,9 +24,9 @@ DatasetLoadOptions force_symbolic() {
     return options;
 }
 
-nlohmann::json xor_spec(int instructions) {
+nlohmann::json xor_definition(int instruction_budget) {
     return nlohmann::json{
-        {"instructions", instructions},
+        {"instructions", instruction_budget},
         {"num_inputs", 2},
         {"num_outputs", 1},
         {"forall", nlohmann::json::array({
@@ -129,7 +129,7 @@ TEST_CASE("symbolic verifier handles the full excitable and wire domains") {
 }
 
 TEST_CASE("symbolic CEGIS solves a Quantified specification without unrolling it") {
-    const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+    const Dataset dataset = build_dataset_from_json(xor_definition(1), force_symbolic());
     REQUIRE_FALSE(dataset.fully_materialized);
     REQUIRE(dataset.examples.size() <= 2);
 
@@ -144,13 +144,13 @@ TEST_CASE("symbolic CEGIS solves a Quantified specification without unrolling it
 }
 
 TEST_CASE("symbolic CEGIS reports unsatisfiable Quantified specifications") {
-    const Dataset dataset = build_dataset_from_json(xor_spec(0), force_symbolic());
+    const Dataset dataset = build_dataset_from_json(xor_definition(0), force_symbolic());
     const SolveResult result = solve_dataset(dataset, SolveOptions{});
     REQUIRE(result.status == SolveStatus::Unsat);
 }
 
 TEST_CASE("symbolic CEGIS honours null don't-care outputs") {
-    nlohmann::json spec = {
+    nlohmann::json definition = {
         {"instructions", 0},
         {"num_inputs", 2},
         {"num_outputs", 1},
@@ -161,14 +161,14 @@ TEST_CASE("symbolic CEGIS honours null don't-care outputs") {
         {"inputs", {"bit(a)", "bit(b)"}},
         {"outputs", {"a == 0 ? bit(b) : null"}},
     };
-    const Dataset dataset = build_dataset_from_json(spec, force_symbolic());
+    const Dataset dataset = build_dataset_from_json(definition, force_symbolic());
     const SolveResult result = solve_dataset(dataset, SolveOptions{});
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(result.program->outputs.front() == input_source(1));
 }
 
 TEST_CASE("post-processing under a symbolic Quantified specification only returns proven programs") {
-    const Dataset dataset = build_dataset_from_json(xor_spec(3), force_symbolic());
+    const Dataset dataset = build_dataset_from_json(xor_definition(3), force_symbolic());
     SolveOptions options;
     options.postprocess.enabled = true;
     options.postprocess.beam_width = 2;
@@ -243,7 +243,7 @@ TEST_CASE("end-to-end symbolic synthesis and post-processing match the materiali
 
 TEST_CASE("local window SAT resynthesis refines against symbolic counterexamples") {
     // OUT0 = I0 ^ I1 ^ I2 (3-input parity)
-    nlohmann::json spec = {
+    nlohmann::json definition = {
         {"instructions", 4},
         {"num_inputs", 3},
         {"num_outputs", 1},
@@ -258,8 +258,8 @@ TEST_CASE("local window SAT resynthesis refines against symbolic counterexamples
     DatasetLoadOptions sym_opts;
     sym_opts.max_materialized_examples = 0;
     sym_opts.basis_size = 1;
-    const Dataset symbolic = build_dataset_from_json(spec, sym_opts);
-    const Dataset exact = build_dataset_from_json(spec);
+    const Dataset symbolic = build_dataset_from_json(definition, sym_opts);
+    const Dataset exact = build_dataset_from_json(definition);
 
     // Non-minimal 4-instruction program computing I0 ^ I1 ^ I2 with a redundant window:
     // T0 = XOR(I0, I1), T1 = XOR(T0, 1), T2 = XOR(T1, 1), T3 = XOR(T2, I2), OUT0 = T3
@@ -285,7 +285,7 @@ TEST_CASE("local window SAT resynthesis refines against symbolic counterexamples
 }
 
 TEST_CASE("symbolic datasets reject operations that need every example") {
-    const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+    const Dataset dataset = build_dataset_from_json(xor_definition(1), force_symbolic());
     REQUIRE_THROWS(make_smt2(dataset, SolveOptions{}));
     REQUIRE_THROWS(make_dimacs(dataset, SolveOptions{}));
     SolveOptions do_all;
@@ -297,7 +297,7 @@ TEST_CASE("symbolic lowering matches native evaluation across all scalar and boo
     // Exercises every BinaryOp, UnaryOp, Ternary, Popcount, Count, TupleIndex (static & dynamic),
     // Quantifier::Range, Quantifier::Values, Quantifier::Tuple, and where filtering in both
     // let_row (Lowering::to_int) and outputs (Lowering::to_bool / Lowering::emit).
-    nlohmann::json spec = {
+    nlohmann::json definition = {
         {"instructions", 6},
         {"let", {{"w", "required_bits(4)"}}},
         {"num_inputs", "2 + w + 6"},
@@ -358,7 +358,7 @@ TEST_CASE("symbolic lowering matches native evaluation across all scalar and boo
          }},
     };
 
-    const Dataset exact = build_dataset_from_json(spec);
+    const Dataset exact = build_dataset_from_json(definition);
     REQUIRE(exact.fully_materialized);
     REQUIRE(exact.examples.size() == (4 * 4 - 1) * 3 * 4 * 4);
 
@@ -381,7 +381,7 @@ TEST_CASE("symbolic lowering matches native evaluation across all scalar and boo
 
 TEST_CASE("symbolic verifier handles empty quantifier domains") {
     {
-        const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+        const Dataset dataset = build_dataset_from_json(xor_definition(1), force_symbolic());
         auto empty_range = std::const_pointer_cast<QuantifiedSpecification>(dataset.quantified);
         empty_range->quantifiers[0].domain = Quantifier::Range{.slot = 0, .start = 3, .end = 3};
         SymbolicVerifier range_verifier(empty_range);
@@ -389,7 +389,7 @@ TEST_CASE("symbolic verifier handles empty quantifier domains") {
         REQUIRE(range_verifier.find_counterexamples(p).empty());
     }
     {
-        const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+        const Dataset dataset = build_dataset_from_json(xor_definition(1), force_symbolic());
         auto empty_values = std::const_pointer_cast<QuantifiedSpecification>(dataset.quantified);
         empty_values->quantifiers[0].domain = Quantifier::Values{.slot = 0, .values = {}};
         SymbolicVerifier values_verifier(empty_values);
@@ -402,25 +402,25 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
     REQUIRE_THROWS_AS(SymbolicVerifier(nullptr), std::invalid_argument);
 
     {
-        const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+        const Dataset dataset = build_dataset_from_json(xor_definition(1), force_symbolic());
         auto neg_range = std::const_pointer_cast<QuantifiedSpecification>(dataset.quantified);
         neg_range->quantifiers[0].domain = Quantifier::Range{.slot = 0, .start = -1, .end = 2};
         REQUIRE_THROWS(SymbolicVerifier(neg_range));
     }
     {
-        const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+        const Dataset dataset = build_dataset_from_json(xor_definition(1), force_symbolic());
         auto huge_range = std::const_pointer_cast<QuantifiedSpecification>(dataset.quantified);
         huge_range->quantifiers[0].domain =
             Quantifier::Range{.slot = 0, .start = 0, .end = (std::int64_t{1} << 30) + 1};
         REQUIRE_THROWS(SymbolicVerifier(huge_range));
     }
     {
-        const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+        const Dataset dataset = build_dataset_from_json(xor_definition(1), force_symbolic());
         auto neg_values = std::const_pointer_cast<QuantifiedSpecification>(dataset.quantified);
         neg_values->quantifiers[0].domain = Quantifier::Values{.slot = 0, .values = {0, -1}};
         REQUIRE_THROWS(SymbolicVerifier(neg_values));
     }
-    const Dataset base = build_dataset_from_json(xor_spec(1), force_symbolic());
+    const Dataset base = build_dataset_from_json(xor_definition(1), force_symbolic());
 
     // Dynamic required_bits() must be rejected by SymbolicVerifier
     {
@@ -497,7 +497,7 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
 }
 
 TEST_CASE("VerificationOracle caches verified keys, tracks basis generation, and handles timeouts") {
-    const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
+    const Dataset dataset = build_dataset_from_json(xor_definition(1), force_symbolic());
     SymbolicVerifier verifier(dataset.quantified);
     ProfileData profile;
 
