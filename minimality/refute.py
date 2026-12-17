@@ -77,7 +77,7 @@ def main():
     examples = encode.examples_from_arguments(args)
     sym = encode.parse_sym(args.sym)
     command = shlex.split(args.solver)
-    gates = [int(g) for g in args.cube_gates.split(",")]
+    split_instructions = [int(arg) for arg in args.cube_gates.split(",")]
     workdir = Path(args.workdir)
     workdir.mkdir(parents=True, exist_ok=True)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
@@ -92,7 +92,7 @@ def main():
             cnf = workdir / f"m{m}.cnf"
             nvars, nclauses = encode.write_cnf(cnf, examples, m, sym, args.lut3, comment=f"dataset={args.dataset}")
             if args.cube_from is not None and m >= args.cube_from:
-                tasks = cubes.split(cnf, workdir / f"m{m}.cubes", gates)
+                tasks = cubes.split(cnf, workdir / f"m{m}.cubes", split_instructions)
             else:
                 tasks = [(cnf, "")]
             found = threading.Event()

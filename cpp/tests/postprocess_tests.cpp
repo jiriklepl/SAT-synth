@@ -800,7 +800,7 @@ TEST_CASE("resynthesis generator exploits input patterns that never occur") {
     REQUIRE(harness.profile.post_processing_resynthesis_windows_pruned == 0);
 }
 
-TEST_CASE("resynthesis generator prunes windows by the gate-count lower bound without a solver query") {
+TEST_CASE("resynthesis generator prunes windows by a lower bound on the Length without a solver query") {
     // AND(AND(I0, I1), I2) depends on three inputs, so it cannot shrink to one gate.
     const Program program{{Instruction{kOpAnd, 1, 2}, Instruction{kOpAnd, 3, 4}}, {5}};
     GeneratorHarness harness(3, 1);

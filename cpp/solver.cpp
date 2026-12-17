@@ -282,7 +282,7 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
         log(options.logger, log_level::kProgress, "Solving with solver={}, mode={}, batch-size={}, {}{}",
             options.solver, use_cegis ? "cegis" : (options.do_all ? "do-all" : "batched"),
             options.batch_size.has_value() ? std::to_string(*options.batch_size) : "all",
-            encoding_summary(options.encoding), options.lut3 ? ", gates=lut3" : "");
+            encoding_summary(options.encoding), options.lut3 ? ", instructions=lut3" : "");
         z3::context ctx;
         z3::solver solver = create_base_solver(ctx, shape, options);
         z3_result = use_cegis ? solve_with_cegis(ctx, solver, dataset, shape, options, verifier.get(), learned, program)

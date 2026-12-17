@@ -454,6 +454,14 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
         REQUIRE(verb_res.stderr_text.contains("CEGIS added "));
     }
 
+    SECTION("the verbose log names the kind of Instruction, not gates, for lookup tables") {
+        const CliRunResult res = invoke_cli_config(xor1, {"-v", "--lut3", "--no-shuffle"});
+        INFO("stderr: " << res.stderr_text);
+        REQUIRE(res.returncode == 0);
+        REQUIRE(res.stderr_text.contains(", instructions=lut3"));
+        REQUIRE_FALSE(res.stderr_text.contains("gates="));
+    }
+
     SECTION("trace logging and profile counters for post-processing") {
         const json xor2 = make_xor_config(2);
         const CliRunResult res = invoke_cli_config(

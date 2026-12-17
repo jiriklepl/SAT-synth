@@ -155,11 +155,11 @@ WindowFunction window_function(const Window &window, BaseSimulation &simulation)
     return function;
 }
 
-// A lower bound on the number of gates of any implementation. An input is essential if two constrained rows
-// differ only in that input and yet disagree on an output. A connected circuit over m essential inputs needs at
-// least m - 1 two-input gates, and a circuit has at most one useful connected component per output. A lookup
-// table connects up to three sources, which halves the bound.
-std::size_t gate_lower_bound(const WindowFunction &function, bool lut3) {
+// A lower bound on the Length of any Program for `function`. An input is essential if two constrained rows differ
+// only in that input and yet disagree on an output. A connected Program of Gates over m essential inputs needs at
+// least m - 1 Gates, and a Program has at most one useful connected component per output. A Lookup table connects
+// up to three sources, which halves the bound.
+std::size_t length_lower_bound(const WindowFunction &function, bool lut3) {
     std::size_t essential = 0;
     for (std::size_t input = 0; input < function.num_inputs; ++input) {
         const std::uint64_t bit = std::uint64_t{1} << input;
@@ -296,7 +296,7 @@ void generate_resynthesis_candidates(GeneratorContext &context, GeneratorRun &ru
             const std::size_t target_length = window.instructions.size() - 1;
 
             const WindowFunction function = window_function(window, context.simulation);
-            if (gate_lower_bound(function, context.options.lut3) > target_length) {
+            if (length_lower_bound(function, context.options.lut3) > target_length) {
                 if (context.profile != nullptr) ++context.profile->post_processing_resynthesis_windows_pruned;
                 continue;
             }
