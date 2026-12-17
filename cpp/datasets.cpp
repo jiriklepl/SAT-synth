@@ -119,10 +119,9 @@ std::filesystem::path datasets_directory() {
 }
 
 // The keys of a definition, besides the sections that its parameters read when it is its own selector.
-constexpr auto kDefinitionKeys = std::to_array<std::string_view>({
-    "budget", "defaults", "params", "constraints", "let", "num_inputs", "num_outputs", "forall", "let_example",
-    "where", "inputs", "outputs",
-});
+constexpr auto kDefinitionKeys =
+    std::to_array<std::string_view>({"budget", "defaults", "params", "constraints", "let", "num_inputs", "num_outputs",
+                                     "forall", "let_example", "where", "inputs", "outputs"});
 // The keys of a selector besides the sections that the parameters of its definition read.
 constexpr auto kSelectorKeys = std::to_array<std::string_view>({"type", "budget"});
 
@@ -139,16 +138,6 @@ std::set<std::string> parameter_sections(const nlohmann::json &definition) {
         }
     }
     return sections;
-}
-
-// Throws naming the first key of `dataset_json` that is neither one of `keys` nor one of `sections`.
-void reject_unknown_keys(const nlohmann::json &dataset_json, std::span<const std::string_view> keys,
-                         const std::set<std::string> &sections = {}) {
-    for (const auto &[key, _] : dataset_json.items()) {
-        if (!std::ranges::contains(keys, key) && !sections.contains(key)) {
-            throw std::runtime_error(std::format("unknown key in the dataset JSON: {}", key));
-        }
-    }
 }
 
 // The definition of the built-in Dataset `name`: its file in the datasets directory.
@@ -705,9 +694,8 @@ std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const 
     const int default_budget = definition.contains("budget")
                                    ? static_cast<int>(eval_static_expr(definition.at("budget")))
                                    : kDefaultInstructionBudget;
-    compiled->instruction_budget = selector.contains("budget")
-                                       ? static_cast<int>(eval_static_expr(selector.at("budget")))
-                                       : default_budget;
+    compiled->instruction_budget =
+        selector.contains("budget") ? static_cast<int>(eval_static_expr(selector.at("budget"))) : default_budget;
 
     if (definition.contains("forall")) {
         for (const auto &q_json : definition.at("forall")) {
@@ -883,6 +871,15 @@ std::vector<std::string> available_dataset_names() {
     }
     std::ranges::sort(names);
     return names;
+}
+
+void reject_unknown_keys(const nlohmann::json &dataset_json, std::span<const std::string_view> keys,
+                         const std::set<std::string> &sections) {
+    for (const auto &[key, _] : dataset_json.items()) {
+        if (!std::ranges::contains(keys, key) && !sections.contains(key)) {
+            throw std::runtime_error(std::format("unknown key in the dataset JSON: {}", key));
+        }
+    }
 }
 
 nlohmann::json default_dataset_selector(const std::string &name) {

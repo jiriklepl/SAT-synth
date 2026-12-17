@@ -50,7 +50,7 @@ TEST_CASE("CLI parses supported solver options") {
         "0.25",
     };
     CliOptions options = parse_args(static_cast<int>(std::size(argv)), const_cast<char **>(argv));
-    REQUIRE(options.dataset_name == "adder");
+    REQUIRE(options.dataset == "adder");
     REQUIRE(options.assume_path == "program.txt");
     REQUIRE(options.budget.has_value());
     REQUIRE(*options.budget == 2);
@@ -117,7 +117,7 @@ TEST_CASE("CLI parses SMT2 export option") {
     const char *argv[] = {"sat_synth_cpp", "--dataset",   "adder",        "--make-smt2",
                           "--make-dimacs", "--make-blif", "--output-blif"};
     CliOptions options = parse_args(static_cast<int>(std::size(argv)), const_cast<char **>(argv));
-    REQUIRE(options.dataset_name == "adder");
+    REQUIRE(options.dataset == "adder");
     REQUIRE(options.make_smt2);
     REQUIRE(options.make_dimacs);
     REQUIRE(options.make_blif);
@@ -192,20 +192,19 @@ TEST_CASE("CLI list-datasets works without --dataset") {
     const char *argv[] = {"sat_synth_cpp", "--list-datasets"};
     CliOptions options = parse_args(static_cast<int>(std::size(argv)), const_cast<char **>(argv));
     REQUIRE(options.list_datasets);
-    REQUIRE(options.dataset_path.empty());
-    REQUIRE(options.dataset_name.empty());
+    REQUIRE(options.dataset.empty());
 }
 
 TEST_CASE("CLI --dataset reads a value ending in .json as a dataset file and any other as a built-in name") {
     const char *name_args[] = {"sat_synth_cpp", "--dataset", "adder"};
     const CliOptions by_name = parse_args(static_cast<int>(std::size(name_args)), const_cast<char **>(name_args));
-    REQUIRE(by_name.dataset_name == "adder");
-    REQUIRE(by_name.dataset_path.empty());
+    REQUIRE(by_name.dataset == "adder");
+    REQUIRE_FALSE(is_dataset_file(by_name.dataset));
 
     const char *path_args[] = {"sat_synth_cpp", "--dataset", "work/adder.json"};
     const CliOptions by_path = parse_args(static_cast<int>(std::size(path_args)), const_cast<char **>(path_args));
-    REQUIRE(by_path.dataset_path == "work/adder.json");
-    REQUIRE(by_path.dataset_name.empty());
+    REQUIRE(by_path.dataset == "work/adder.json");
+    REQUIRE(is_dataset_file(by_path.dataset));
 }
 
 TEST_CASE("CLI rejects the removed flags --config, --instructions and --post-process-resynthesis-maxnodes") {
@@ -290,7 +289,7 @@ TEST_CASE("CLI parses max-materialized-examples, batching, seed, do-all, and dum
         "--dump-dataset",
     };
     CliOptions options = parse_args(static_cast<int>(std::size(argv)), const_cast<char **>(argv));
-    REQUIRE(options.dataset_name == "adder");
+    REQUIRE(options.dataset == "adder");
     REQUIRE(options.max_materialized_examples.has_value());
     REQUIRE(*options.max_materialized_examples == 128);
     REQUIRE(options.batch_size.has_value());

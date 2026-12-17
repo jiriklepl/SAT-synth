@@ -9,6 +9,8 @@
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -57,6 +59,10 @@ std::vector<std::string> available_dataset_names();
 // A Dataset JSON either defines a Dataset (a definition: a Quantified specification, as in datasets/*.json) or selects
 // a built-in one (a selector: its name as `type`, and values for the parameters that its definition reads). Any other
 // top-level key is an error.
+
+// Throws naming the first top-level key of `dataset_json` that is neither one of `keys` nor one of `sections`.
+void reject_unknown_keys(const nlohmann::json &dataset_json, std::span<const std::string_view> keys,
+                         const std::set<std::string> &sections = {});
 
 // The selector of the built-in Dataset `name`, with the default parameters and Instruction budget of its definition.
 nlohmann::json default_dataset_selector(const std::string &name);

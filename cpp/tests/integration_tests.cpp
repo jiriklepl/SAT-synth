@@ -429,6 +429,14 @@ TEST_CASE("CLI dataset listing and dumping") {
     }
 }
 
+TEST_CASE("CLI says that a dataset file ends in .json when --dataset is neither a built-in name nor such a file") {
+    for (const char *dataset : {"./sel.txt", "x.JSON"}) {
+        const CliRunResult res = invoke_cli_args({"--dataset", dataset});
+        REQUIRE(res.returncode == 2);
+        REQUIRE(res.stderr_text == std::string("unknown dataset: ") + dataset + "; a dataset file must end in .json\n");
+    }
+}
+
 TEST_CASE("CLI refuses to export a quantified Dataset too large to unroll") {
     const json dataset = json::parse(R"json({
         "num_inputs": 3, "num_outputs": 1, "budget": 2,

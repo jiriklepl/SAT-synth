@@ -136,6 +136,14 @@ cxxopts::Options make_options() {
     return options;
 }
 
+// The selector of the built-in Dataset `name`. An unknown name may be meant as a dataset file, which must end in .json.
+nlohmann::json builtin_dataset_selector(const std::string &name) {
+    if (!std::ranges::contains(available_dataset_names(), name)) {
+        usage_error(std::format("unknown dataset: {}; a dataset file must end in .json", name));
+    }
+    return default_dataset_selector(name);
+}
+
 bool exports_full_dataset(const CliOptions &cli) {
     return cli.dump_dataset || cli.make_blif || cli.make_smt2 || cli.make_dimacs;
 }
@@ -147,9 +155,9 @@ Dataset load_requested_dataset(const CliOptions &cli) {
                                                                          : kDefaultMaxMaterializedExamples);
     load_options.basis_size = std::max(cli.cegis_initial_size, kDefaultBasisSize);
     load_options.seed = cli.seed;
-    Dataset dataset = cli.dataset_path.empty()
-                          ? build_dataset_from_json(default_dataset_selector(cli.dataset_name), load_options)
-                          : load_dataset_file(cli.dataset_path, load_options);
+    Dataset dataset = is_dataset_file(cli.dataset)
+                          ? load_dataset_file(cli.dataset, load_options)
+                          : build_dataset_from_json(builtin_dataset_selector(cli.dataset), load_options);
     if (exports_full_dataset(cli) && !dataset.fully_materialized) {
         throw std::runtime_error(std::format("the quantified dataset has up to {} examples, which exceeds "
                                              "--max-materialized-examples ({}); it cannot be exported without "
@@ -259,6 +267,10 @@ Assumptions load_assumptions(const CliOptions &cli, const Dataset &dataset, std:
 
 }  // namespace
 
+bool is_dataset_file(std::string_view dataset) {
+    return dataset.ends_with(".json");
+}
+
 void print_usage(std::ostream &out) {
     const cxxopts::Options options = make_options();
     out << "Usage: sat_synth_cpp --dataset NAME|PATH [options]\n\n"
@@ -277,10 +289,7 @@ CliOptions parse_args(int argc, char **argv) {
         return options;
     }
 
-    if (parsed.contains("dataset")) {
-        std::string dataset = parsed["dataset"].as<std::string>();
-        (dataset.ends_with(".json") ? options.dataset_path : options.dataset_name) = std::move(dataset);
-    }
+    if (parsed.contains("dataset")) options.dataset = parsed["dataset"].as<std::string>();
     if (parsed.contains("assume")) options.assume_path = parsed["assume"].as<std::string>();
     if (parsed.contains("budget")) options.budget = parsed["budget"].as<int>();
     options.solver = parsed["solver"].as<std::string>();
@@ -313,7 +322,7 @@ CliOptions parse_args(int argc, char **argv) {
     options.post_process = parsed.contains("post-process");
 
     if (options.list_datasets) return options;
-    if (options.dataset_path.empty() && options.dataset_name.empty()) usage_error("--dataset is required");
+    if (options.dataset.empty()) usage_error("--dataset is required");
     if (options.cegis && options.do_all) {
         usage_error("--cegis and --do-all are mutually exclusive");
     }

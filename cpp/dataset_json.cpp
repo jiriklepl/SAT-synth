@@ -4,7 +4,6 @@
 
 #include <cstddef>
 
-#include <algorithm>
 #include <array>
 #include <format>
 #include <fstream>
@@ -49,11 +48,7 @@ nlohmann::json dataset_to_json(const Dataset &dataset) {
 }
 
 Dataset load_explicit_examples(const nlohmann::json &definition) {
-    for (const auto &[key, _] : definition.items()) {
-        if (!std::ranges::contains(kExplicitExamplesKeys, key)) {
-            throw std::runtime_error(std::format("unknown key in the dataset JSON: {}", key));
-        }
-    }
+    reject_unknown_keys(definition, kExplicitExamplesKeys);
     Dataset result;
     result.num_inputs = definition.at("num_inputs").get<int>();
     result.num_outputs = definition.at("num_outputs").get<int>();

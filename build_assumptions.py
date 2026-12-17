@@ -876,16 +876,16 @@ def main() -> None:
     if program.fallback is not None:
         output_lines.append(f"# fallback: exact DNF, as {program.fallback}")
     output_lines.append(f"# budget: {length}")
-    budget = f"--budget {length} " if instruction_budget != length else ""
+    budget_flag = f"--budget {length} " if instruction_budget != length else ""
     hand_written_used = args.strategy == "gates" and program.fallback is None
     if hand_written_used and args.states is not None and args.states != _default_state_count(args.dataset):
         # --dataset selects the default state count, so the Dataset with this one needs a Dataset JSON of its own.
         selector = json.dumps({"type": args.dataset, args.dataset: {"states": args.states}})
         output_lines.append(
-            f"# run with: --dataset DATASET.json {budget}--assume <this-file>, where DATASET.json is {selector}"
+            f"# run with: --dataset DATASET.json {budget_flag}--assume <this-file>, where DATASET.json is {selector}"
         )
     else:
-        output_lines.append(f"# run with: {budget}--assume <this-file>")
+        output_lines.append(f"# run with: {budget_flag}--assume <this-file>")
     output_lines.extend(lines)
 
     output = "\n".join(output_lines) + "\n"

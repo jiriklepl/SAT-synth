@@ -10,12 +10,12 @@
 #include <iosfwd>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct CliOptions {
-    // --dataset gives one of them: a value ending in .json is a path, any other a built-in name.
-    std::string dataset_path;
-    std::string dataset_name;
+    // A dataset file if `is_dataset_file`, otherwise the name of a built-in Dataset.
+    std::string dataset;
     std::string assume_path;
     std::optional<int> budget;
     std::string solver{kDefaultSolver};
@@ -56,6 +56,8 @@ struct CliOptions {
     bool help = false;
 };
 
+// Whether the value of --dataset is a dataset file: it ends in .json. Any other value is a built-in name.
+bool is_dataset_file(std::string_view dataset);
 void print_usage(std::ostream &out);
 CliOptions parse_args(int argc, char **argv);
 int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ostream &err);
