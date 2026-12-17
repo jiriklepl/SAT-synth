@@ -76,7 +76,7 @@ CliRunResult invoke_cli_args(const std::vector<std::string> &args, const std::st
 CliRunResult invoke_cli_dataset(const json &dataset_json, const std::vector<std::string> &extra_args = {},
                                 const std::string &stdin_text = {}) {
     const TempFile dataset_file(dataset_json.dump(), ".json");
-    std::vector<std::string> args = {"--config", dataset_file.path.string()};
+    std::vector<std::string> args = {"--dataset", dataset_file.path.string()};
     args.insert(args.end(), extra_args.begin(), extra_args.end());
     return invoke_cli_args(args, stdin_text);
 }
@@ -355,7 +355,7 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
         const std::vector<Example> resynth_examples = examples_from_json(resynth_dataset.at("examples"));
         const CliRunResult res = invoke_cli_dataset(
             resynth_dataset,
-            {"--assume", "-", "--post-process", "--post-process-resynthesis-maxnodes", "2", "--no-shuffle"},
+            {"--assume", "-", "--post-process", "--post-process-resynthesis-max-instructions", "2", "--no-shuffle"},
             "T0: AND(I0, I1)\nT1: OR(I2, T0)\nOUT0: T1\n");
         REQUIRE(res.returncode == 0);
         const Program prog = parse_emitted_program(res.stdout_text, 3, 1);
@@ -364,7 +364,7 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
 
         const CliRunResult blif_res = invoke_cli_dataset(
             resynth_dataset,
-            {"--output-blif", "--post-process", "--post-process-resynthesis-maxnodes", "2", "--assume", "-"},
+            {"--output-blif", "--post-process", "--post-process-resynthesis-max-instructions", "2", "--assume", "-"},
             "T0: AND(I0, I1)\nT1: OR(I2, T0)\nOUT0: T1\n");
         REQUIRE(blif_res.returncode == 0);
         REQUIRE(blif_res.stdout_text.contains(".model synth_program"));
@@ -480,7 +480,7 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
         const json xor2 = make_xor_dataset(2);
         const CliRunResult res = invoke_cli_dataset(
             xor2,
-            {"-vv", "--assume", "-", "--post-process", "--post-process-resynthesis-maxnodes", "2", "--profile",
+            {"-vv", "--assume", "-", "--post-process", "--post-process-resynthesis-max-instructions", "2", "--profile",
              "--no-shuffle"},
             "T0: XOR(I0, I1)\nT1: AND(1, T0)\nOUT0: T1\n");
         REQUIRE(res.returncode == 0);
@@ -502,7 +502,7 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
         const CliRunResult res = invoke_cli_args({
             "--dataset",
             "adder",
-            "--instructions",
+            "--budget",
             "6",
             "--max-materialized-examples",
             "2",

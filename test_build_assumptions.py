@@ -102,7 +102,7 @@ class ReferenceProgramTests(unittest.TestCase):
             file.write(program)
             file.flush()
             result = _run([
-                _sat_synth_cpp(), *dataset_args, "--instructions", str(_required_instructions(program)),
+                _sat_synth_cpp(), *dataset_args, "--budget", str(_required_instructions(program)),
                 "--assume", file.name, "--quiet",
             ])
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -153,11 +153,11 @@ class ReferenceProgramTests(unittest.TestCase):
             with self.subTest(name=name), tempfile.NamedTemporaryFile("w", suffix=".json") as dataset_file:
                 json.dump({"type": name, name: {"states": 3}}, dataset_file)
                 dataset_file.flush()
-                dump = _run([_sat_synth_cpp(), "--config", dataset_file.name, "--dump-dataset", "--quiet"]).stdout
+                dump = _run([_sat_synth_cpp(), "--dataset", dataset_file.name, "--dump-dataset", "--quiet"]).stdout
                 program = self.build("--dataset", name, "--states", "3", "-", stdin=dump)
                 # An exact DNF of these 19683 Examples would be far longer.
                 self.assertLessEqual(_required_instructions(program), 100)
-                self.assert_passes_assume(program, ["--config", dataset_file.name])
+                self.assert_passes_assume(program, ["--dataset", dataset_file.name])
 
     def test_states_below_the_minimum_of_the_dataset_are_refused(self) -> None:
         for name, states, error in [
@@ -181,20 +181,20 @@ class ReferenceProgramTests(unittest.TestCase):
                 self.assertEqual(dataset_json, {"type": name, name: {"states": 3}})
                 json.dump(dataset_json, dataset_file)
                 dataset_file.flush()
-                self.assert_passes_assume(program, ["--config", dataset_file.name])
+                self.assert_passes_assume(program, ["--dataset", dataset_file.name])
 
     def test_a_dump_with_another_state_count_and_no_states_gets_a_dnf_that_says_why(self) -> None:
         with tempfile.NamedTemporaryFile("w", suffix=".json") as dataset_file:
             json.dump({"type": "excitable-compressed", "excitable-compressed": {"states": 5}}, dataset_file)
             dataset_file.flush()
-            dump = _run([_sat_synth_cpp(), "--config", dataset_file.name, "--dump-dataset", "--quiet"]).stdout
+            dump = _run([_sat_synth_cpp(), "--dataset", dataset_file.name, "--dump-dataset", "--quiet"]).stdout
             program = self.build("--dataset", "excitable-compressed", "-", stdin=dump)
             self.assertEqual(
                 _header(program, "fallback"),
                 "exact DNF, as the hand-written program of excitable-compressed with 8 states per cell gets an example "
                 "wrong; give --states if the dump has another number of states per cell",
             )
-            self.assert_passes_assume(program, ["--config", dataset_file.name])
+            self.assert_passes_assume(program, ["--dataset", dataset_file.name])
 
     def test_a_dataset_without_a_hand_written_program_gets_a_dnf(self) -> None:
         program = self.build("--dataset", "adder", "-", stdin=_dump("adder"))

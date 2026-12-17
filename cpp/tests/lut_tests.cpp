@@ -670,25 +670,25 @@ TEST_CASE("the command line keeps lookup tables behind --lut3") {
         return parse_args(static_cast<int>(argv.size()), argv.data());
     };
     REQUIRE_FALSE(parse({"--dataset", "adder"}).lut3);
-    REQUIRE(parse({"--dataset", "adder"}).post_process_resynthesis_maxnodes == 5);
+    REQUIRE(parse({"--dataset", "adder"}).post_process_resynthesis_max_instructions == 5);
     REQUIRE(parse({"--dataset", "adder", "--lut3"}).lut3);
-    REQUIRE(parse({"--dataset", "adder", "--lut3"}).post_process_resynthesis_maxnodes == 4);
-    REQUIRE(parse({"--dataset", "adder", "--lut3", "--post-process-resynthesis-maxnodes", "6"})
-                .post_process_resynthesis_maxnodes == 6);
+    REQUIRE(parse({"--dataset", "adder", "--lut3"}).post_process_resynthesis_max_instructions == 4);
+    REQUIRE(parse({"--dataset", "adder", "--lut3", "--post-process-resynthesis-max-instructions", "6"})
+                .post_process_resynthesis_max_instructions == 6);
 
-    const CliRun tables = run({"--dataset", "adder", "--instructions", "2", "--lut3", "--quiet"});
+    const CliRun tables = run({"--dataset", "adder", "--budget", "2", "--lut3", "--quiet"});
     REQUIRE(tables.returncode == 0);
     REQUIRE(tables.out.find("LUT3(") != std::string::npos);
     const Program program = parse_program(tables.out, 3, 2);
     REQUIRE(verify_program(program, adder_dataset(2).examples, 3, 2).empty());
 
     // Five two-input gates, and no lookup table unless it is asked for.
-    const CliRun gates = run({"--dataset", "adder", "--instructions", "5", "--quiet"});
+    const CliRun gates = run({"--dataset", "adder", "--budget", "5", "--quiet"});
     REQUIRE(gates.returncode == 0);
     REQUIRE(gates.out.find("LUT3") == std::string::npos);
 
     // A program with lookup tables is checked with --lut3 and refused without it.
-    const std::vector<std::string> check{"--dataset", "adder", "--instructions", "2", "--assume", "-", "--quiet"};
+    const std::vector<std::string> check{"--dataset", "adder", "--budget", "2", "--assume", "-", "--quiet"};
     REQUIRE(run(check, tables.out).returncode == 2);
     REQUIRE(run(check, tables.out).err.find("--lut3") != std::string::npos);
     std::vector<std::string> check_tables = check;
@@ -698,8 +698,7 @@ TEST_CASE("the command line keeps lookup tables behind --lut3") {
     // --lut3-expressions spells the tables as expressions, which are read back like the bytes.
     REQUIRE_FALSE(parse({"--dataset", "adder", "--lut3"}).lut3_expressions);
     REQUIRE(parse({"--dataset", "adder", "--lut3", "--lut3-expressions"}).lut3_expressions);
-    const CliRun spelled =
-        run({"--dataset", "adder", "--instructions", "2", "--lut3", "--lut3-expressions", "--quiet"});
+    const CliRun spelled = run({"--dataset", "adder", "--budget", "2", "--lut3", "--lut3-expressions", "--quiet"});
     REQUIRE(spelled.returncode == 0);
     REQUIRE(spelled.out.find("LUT3(a ^ b ^ c, I0, I1, I2)") != std::string::npos);
     REQUIRE(spelled.out.find("0x") == std::string::npos);
@@ -707,13 +706,13 @@ TEST_CASE("the command line keeps lookup tables behind --lut3") {
     REQUIRE(run(check_tables, spelled.out).returncode == 0);
     REQUIRE(run(check, spelled.out).returncode == 2);
     // Without lookup tables there is nothing to spell.
-    REQUIRE(run({"--dataset", "adder", "--instructions", "5", "--lut3-expressions", "--quiet"}).out == gates.out);
+    REQUIRE(run({"--dataset", "adder", "--budget", "5", "--lut3-expressions", "--quiet"}).out == gates.out);
 
     // Post-processing the five-gate adder with --lut3 gives the two tables.
     std::ostringstream five_gates;
     emit_program(five_gates, full_adder(), 3);
     const CliRun shortened = run(
-        {"--dataset", "adder", "--instructions", "5", "--assume", "-", "--post-process", "--lut3", "--quiet"},
+        {"--dataset", "adder", "--budget", "5", "--assume", "-", "--post-process", "--lut3", "--quiet"},
         five_gates.str());
     REQUIRE(shortened.returncode == 0);
     REQUIRE(parse_program(shortened.out, 3, 2).instrs.size() == 2);

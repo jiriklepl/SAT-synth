@@ -13,7 +13,7 @@ TEST_CASE("CLI parses supported solver options") {
         "adder",
         "--assume",
         "program.txt",
-        "--instructions",
+        "--budget",
         "2",
         "--solver",
         "z3",
@@ -42,7 +42,7 @@ TEST_CASE("CLI parses supported solver options") {
         "output-depth;-fanout,entropy",
         "--post-process-replace-patience",
         "8",
-        "--post-process-resynthesis-maxnodes",
+        "--post-process-resynthesis-max-instructions",
         "6",
         "--post-process-resynthesis-patience",
         "7",
@@ -52,8 +52,8 @@ TEST_CASE("CLI parses supported solver options") {
     CliOptions options = parse_args(static_cast<int>(std::size(argv)), const_cast<char **>(argv));
     REQUIRE(options.dataset_name == "adder");
     REQUIRE(options.assume_path == "program.txt");
-    REQUIRE(options.instructions.has_value());
-    REQUIRE(*options.instructions == 2);
+    REQUIRE(options.budget.has_value());
+    REQUIRE(*options.budget == 2);
     REQUIRE(options.solver == "z3");
     REQUIRE(options.encode_boolean);
     REQUIRE(options.balanced_select);
@@ -81,7 +81,7 @@ TEST_CASE("CLI parses supported solver options") {
     REQUIRE(options.post_process_score_phases[1][1].metric == PostProcessScoreMetric::Entropy);
     REQUIRE_FALSE(options.post_process_score_phases[1][1].descending);
     REQUIRE(options.post_process_replace_patience == 8);
-    REQUIRE(options.post_process_resynthesis_maxnodes == 6);
+    REQUIRE(options.post_process_resynthesis_max_instructions == 6);
     REQUIRE(options.post_process_resynthesis_patience == 7);
     REQUIRE(options.generator_timeout == 0.25);
 }
@@ -125,9 +125,6 @@ TEST_CASE("CLI parses SMT2 export option") {
 }
 
 TEST_CASE("CLI validation rejects invalid combinations and counts") {
-    const char *both_inputs[] = {"sat_synth_cpp", "--dataset", "adder", "--config", "x.json"};
-    REQUIRE_THROWS(parse_args(static_cast<int>(std::size(both_inputs)), const_cast<char **>(both_inputs)));
-
     const char *missing_input[] = {"sat_synth_cpp"};
     REQUIRE_THROWS(parse_args(static_cast<int>(std::size(missing_input)), const_cast<char **>(missing_input)));
 
@@ -155,7 +152,7 @@ TEST_CASE("CLI validation rejects invalid combinations and counts") {
         parse_args(static_cast<int>(std::size(negative_beam_rounds)), const_cast<char **>(negative_beam_rounds)));
 
     const char *small_resynthesis_window[] = {"sat_synth_cpp", "--dataset", "adder",
-                                              "--post-process-resynthesis-maxnodes", "1"};
+                                              "--post-process-resynthesis-max-instructions", "1"};
     REQUIRE_THROWS(parse_args(static_cast<int>(std::size(small_resynthesis_window)),
                               const_cast<char **>(small_resynthesis_window)));
 
@@ -191,19 +188,42 @@ TEST_CASE("CLI validation rejects invalid combinations and counts") {
         parse_args(static_cast<int>(std::size(empty_score_metric)), const_cast<char **>(empty_score_metric)));
 }
 
-TEST_CASE("CLI list-datasets works without --config or --dataset") {
+TEST_CASE("CLI list-datasets works without --dataset") {
     const char *argv[] = {"sat_synth_cpp", "--list-datasets"};
     CliOptions options = parse_args(static_cast<int>(std::size(argv)), const_cast<char **>(argv));
     REQUIRE(options.list_datasets);
-    REQUIRE(options.config_path.empty());
+    REQUIRE(options.dataset_path.empty());
     REQUIRE(options.dataset_name.empty());
+}
+
+TEST_CASE("CLI --dataset reads a value ending in .json as a dataset file and any other as a built-in name") {
+    const char *name_args[] = {"sat_synth_cpp", "--dataset", "adder"};
+    const CliOptions by_name = parse_args(static_cast<int>(std::size(name_args)), const_cast<char **>(name_args));
+    REQUIRE(by_name.dataset_name == "adder");
+    REQUIRE(by_name.dataset_path.empty());
+
+    const char *path_args[] = {"sat_synth_cpp", "--dataset", "work/adder.json"};
+    const CliOptions by_path = parse_args(static_cast<int>(std::size(path_args)), const_cast<char **>(path_args));
+    REQUIRE(by_path.dataset_path == "work/adder.json");
+    REQUIRE(by_path.dataset_name.empty());
+}
+
+TEST_CASE("CLI rejects the removed flags --config, --instructions and --post-process-resynthesis-maxnodes") {
+    const char *config[] = {"sat_synth_cpp", "--dataset", "adder", "--config", "x.json"};
+    REQUIRE_THROWS(parse_args(static_cast<int>(std::size(config)), const_cast<char **>(config)));
+
+    const char *instructions[] = {"sat_synth_cpp", "--dataset", "adder", "--instructions", "2"};
+    REQUIRE_THROWS(parse_args(static_cast<int>(std::size(instructions)), const_cast<char **>(instructions)));
+
+    const char *maxnodes[] = {"sat_synth_cpp", "--dataset", "adder", "--post-process-resynthesis-maxnodes", "3"};
+    REQUIRE_THROWS(parse_args(static_cast<int>(std::size(maxnodes)), const_cast<char **>(maxnodes)));
 }
 
 TEST_CASE("usage text mentions main input modes") {
     std::ostringstream out;
     print_usage(out);
-    REQUIRE(out.str().contains("--config"));
     REQUIRE(out.str().contains("--dataset"));
+    REQUIRE(out.str().contains("--budget"));
     REQUIRE(out.str().contains("--assume"));
     REQUIRE(out.str().contains("--make-smt2"));
     REQUIRE(out.str().contains("--make-dimacs"));
@@ -212,7 +232,7 @@ TEST_CASE("usage text mentions main input modes") {
     REQUIRE(out.str().contains("--profile"));
     REQUIRE(out.str().contains("--verbose"));
     REQUIRE(out.str().contains("--post-process"));
-    REQUIRE(out.str().contains("--post-process-resynthesis-maxnodes"));
+    REQUIRE(out.str().contains("--post-process-resynthesis-max-instructions"));
     REQUIRE(out.str().contains("--post-process-score"));
     REQUIRE(out.str().contains("--post-process-replace-patience"));
     REQUIRE(out.str().contains("--generator-timeout"));
@@ -241,12 +261,13 @@ TEST_CASE("usage text describes --assume as a program text file of fixed instruc
                                        "fixed (a complete program is only checked), or - for stdin"));
 }
 
-TEST_CASE("usage text calls what --config and --dataset select a dataset") {
+TEST_CASE("usage text calls what --dataset selects a dataset") {
     const std::string usage = collapsed_usage();
+    REQUIRE(usage.contains("Usage: sat_synth_cpp --dataset NAME|PATH [options]"));
     REQUIRE(usage.contains("A dataset is a built-in name (--list-datasets) or a JSON file with explicit examples or "
                            "a quantified specification"));
-    REQUIRE(usage.contains("--config arg Path to a dataset JSON file"));
-    REQUIRE(usage.contains("--dataset arg Choose a built-in dataset"));
+    REQUIRE(usage.contains("--dataset arg A built-in dataset, or a dataset JSON file ending in .json"));
+    REQUIRE_FALSE(usage.contains("--config"));
     REQUIRE(usage.contains("--make-blif Output the dataset in BLIF format and exit"));
     REQUIRE(usage.contains("--dump-dataset Print the dataset as JSON and exit"));
     REQUIRE_FALSE(usage.contains("JSON config"));
@@ -279,12 +300,11 @@ TEST_CASE("CLI parses max-materialized-examples, batching, seed, do-all, and dum
     REQUIRE(options.dump_dataset);
 }
 
-TEST_CASE("usage text calls the count that --instructions overrides the instruction budget") {
-    REQUIRE(collapsed_usage().contains("--instructions arg Override the dataset's instruction budget"));
+TEST_CASE("usage text calls the count that --budget overrides the instruction budget") {
+    REQUIRE(collapsed_usage().contains("--budget arg Override the dataset's instruction budget"));
 }
 
 TEST_CASE("usage text counts the instructions of a resynthesis window") {
-    REQUIRE(collapsed_usage().contains(
-        "--post-process-resynthesis-maxnodes arg Most instructions in a resynthesis window (default: 5, or 4 with "
-        "--lut3)"));
+    REQUIRE(collapsed_usage().contains("--post-process-resynthesis-max-instructions arg Most instructions in a "
+                                       "resynthesis window (default: 5, or 4 with --lut3)"));
 }

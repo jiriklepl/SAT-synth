@@ -65,7 +65,7 @@ def minimum_by_sat_synth(binary, table, lut3, limit, workdir):
     dataset = workdir / "f.json"
     write_dataset(dataset, table)
     for m in range(limit + 1):
-        command = [binary, "--config", str(dataset), "--instructions", str(m), "--do-all", "--quiet"]
+        command = [binary, "--dataset", str(dataset), "--budget", str(m), "--do-all", "--quiet"]
         if subprocess.run(command + (["--lut3"] if lut3 else []), capture_output=True, check=False).returncode == 0:
             return m
     return None

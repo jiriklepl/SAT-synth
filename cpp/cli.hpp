@@ -13,10 +13,11 @@
 #include <vector>
 
 struct CliOptions {
-    std::string config_path;
+    // --dataset gives one of them: a value ending in .json is a path, any other a built-in name.
+    std::string dataset_path;
     std::string dataset_name;
     std::string assume_path;
-    std::optional<int> instructions;
+    std::optional<int> budget;
     std::string solver{kDefaultSolver};
     bool encode_boolean = false;
     bool balanced_select = false;
@@ -49,7 +50,7 @@ struct CliOptions {
     std::size_t post_process_beam_candidates = 0;
     std::vector<PostProcessScorePhase> post_process_score_phases = default_post_process_score_phases();
     std::size_t post_process_replace_patience = kDefaultReplacePatience;
-    std::size_t post_process_resynthesis_maxnodes = kDefaultResynthesisMaxInstructions;
+    std::size_t post_process_resynthesis_max_instructions = kDefaultResynthesisMaxInstructions;
     std::size_t post_process_resynthesis_patience = kDefaultResynthesisPatience;
     double generator_timeout = 0.0;
     bool help = false;

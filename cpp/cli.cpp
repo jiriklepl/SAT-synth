@@ -94,8 +94,7 @@ cxxopts::Options make_options() {
         std::format("Solver to use: {}, {}, {}", kSolverZ3, kSolverSimpleTactic, kSolverCtxSimplifyTactic);
     // clang-format off
     options.add_options()
-        ("config", "Path to a dataset JSON file", cxxopts::value<std::string>())
-        ("dataset", "Choose a built-in dataset", cxxopts::value<std::string>())
+        ("dataset", "A built-in dataset, or a dataset JSON file ending in .json", cxxopts::value<std::string>())
         ("assume", "Path to a program text file whose instructions and outputs are fixed (a complete program is only checked), or - for stdin", cxxopts::value<std::string>())
         ("list-datasets", "List built-in datasets")
         ("dump-dataset", "Print the dataset as JSON and exit")
@@ -110,10 +109,10 @@ cxxopts::Options make_options() {
         ("post-process-beam-candidates", "Maximum candidates per generator and beam state; 0 means unlimited", count(defaults.post_process_beam_candidates))
         ("post-process-score", "Comma-separated post-processing score metrics; use ; for phases and -metric for descending", cxxopts::value<std::string>()->default_value(default_score))
         ("post-process-replace-patience", "Replacement candidates per instruction; 0 means unlimited", count(defaults.post_process_replace_patience))
-        ("post-process-resynthesis-maxnodes", resynthesis_window_help, cxxopts::value<int>())
+        ("post-process-resynthesis-max-instructions", resynthesis_window_help, cxxopts::value<int>())
         ("post-process-resynthesis-patience", "Maximum resynthesized windows per beam state; 0 means unlimited", count(defaults.post_process_resynthesis_patience))
         ("generator-timeout", "Maximum seconds spent in each post-process candidate generator; 0 means unlimited", cxxopts::value<double>()->default_value("0"))
-        ("instructions", "Override the dataset's instruction budget", cxxopts::value<int>())
+        ("budget", "Override the dataset's instruction budget", cxxopts::value<int>())
         ("solver", solver_help, cxxopts::value<std::string>()->default_value(defaults.solver))
         ("encode-boolean", "Enable boolean source/output selection encoding")
         ("balanced-select", "Use balanced ITE trees for source/output selectors")
@@ -148,17 +147,17 @@ Dataset load_requested_dataset(const CliOptions &cli) {
                                                                          : kDefaultMaxMaterializedExamples);
     load_options.basis_size = std::max(cli.cegis_initial_size, kDefaultBasisSize);
     load_options.seed = cli.seed;
-    Dataset dataset = cli.config_path.empty()
+    Dataset dataset = cli.dataset_path.empty()
                           ? build_dataset_from_json(default_dataset_selector(cli.dataset_name), load_options)
-                          : load_dataset_file(cli.config_path, load_options);
+                          : load_dataset_file(cli.dataset_path, load_options);
     if (exports_full_dataset(cli) && !dataset.fully_materialized) {
         throw std::runtime_error(std::format("the quantified dataset has up to {} examples, which exceeds "
                                              "--max-materialized-examples ({}); it cannot be exported without "
                                              "unrolling",
                                              dataset.domain_size, load_options.max_materialized_examples));
     }
-    if (cli.instructions.has_value()) dataset.instruction_budget = *cli.instructions;
-    if (dataset.instruction_budget < 0) throw std::runtime_error("--instructions must be non-negative");
+    if (cli.budget.has_value()) dataset.instruction_budget = *cli.budget;
+    if (dataset.instruction_budget < 0) throw std::runtime_error("--budget must be non-negative");
     return dataset;
 }
 
@@ -186,7 +185,7 @@ SolveOptions make_solve_options(const CliOptions &cli, const Logger &logger) {
                 .score_phases = cli.post_process_score_phases,
                 .random_seed = cli.seed,
                 .replace_patience = cli.post_process_replace_patience,
-                .resynthesis_max_instructions = cli.post_process_resynthesis_maxnodes,
+                .resynthesis_max_instructions = cli.post_process_resynthesis_max_instructions,
                 .resynthesis_patience = cli.post_process_resynthesis_patience,
                 .generator_timeout_seconds = cli.generator_timeout,
                 .logger = &logger,
@@ -265,7 +264,7 @@ Assumptions load_assumptions(const CliOptions &cli, const Dataset &dataset, std:
 
 void print_usage(std::ostream &out) {
     const cxxopts::Options options = make_options();
-    out << "Usage: sat_synth_cpp (--config PATH | --dataset NAME) [options]\n\n"
+    out << "Usage: sat_synth_cpp --dataset NAME|PATH [options]\n\n"
         << "A dataset is a built-in name (--list-datasets) or a JSON file with explicit examples or a\n"
         << "quantified specification; see cpp/README.md.\n\n"
         << options.help();
@@ -281,10 +280,12 @@ CliOptions parse_args(int argc, char **argv) {
         return options;
     }
 
-    if (parsed.contains("config")) options.config_path = parsed["config"].as<std::string>();
-    if (parsed.contains("dataset")) options.dataset_name = parsed["dataset"].as<std::string>();
+    if (parsed.contains("dataset")) {
+        std::string dataset = parsed["dataset"].as<std::string>();
+        (dataset.ends_with(".json") ? options.dataset_path : options.dataset_name) = std::move(dataset);
+    }
     if (parsed.contains("assume")) options.assume_path = parsed["assume"].as<std::string>();
-    if (parsed.contains("instructions")) options.instructions = parsed["instructions"].as<int>();
+    if (parsed.contains("budget")) options.budget = parsed["budget"].as<int>();
     options.solver = parsed["solver"].as<std::string>();
     options.encode_boolean = parsed.contains("encode-boolean");
     options.balanced_select = parsed.contains("balanced-select");
@@ -315,9 +316,7 @@ CliOptions parse_args(int argc, char **argv) {
     options.post_process = parsed.contains("post-process");
 
     if (options.list_datasets) return options;
-    if (options.config_path.empty() == options.dataset_name.empty()) {
-        usage_error("exactly one of --config or --dataset is required");
-    }
+    if (options.dataset_path.empty() && options.dataset_name.empty()) usage_error("--dataset is required");
     if (options.cegis && options.do_all) {
         usage_error("--cegis and --do-all are mutually exclusive");
     }
@@ -333,11 +332,11 @@ CliOptions parse_args(int argc, char **argv) {
     options.post_process_beam_candidates = count_option(parsed, "post-process-beam-candidates");
     options.post_process_score_phases = parse_post_process_score(parsed["post-process-score"].as<std::string>());
     options.post_process_replace_patience = count_option(parsed, "post-process-replace-patience");
-    if (parsed.contains("post-process-resynthesis-maxnodes")) {
-        options.post_process_resynthesis_maxnodes =
-            count_option(parsed, "post-process-resynthesis-maxnodes", kMinResynthesisMaxInstructions);
+    if (parsed.contains("post-process-resynthesis-max-instructions")) {
+        options.post_process_resynthesis_max_instructions =
+            count_option(parsed, "post-process-resynthesis-max-instructions", kMinResynthesisMaxInstructions);
     } else if (options.lut3) {
-        options.post_process_resynthesis_maxnodes = kDefaultLutResynthesisMaxInstructions;
+        options.post_process_resynthesis_max_instructions = kDefaultLutResynthesisMaxInstructions;
     }
     options.post_process_resynthesis_patience = count_option(parsed, "post-process-resynthesis-patience");
     options.generator_timeout = parsed["generator-timeout"].as<double>();
