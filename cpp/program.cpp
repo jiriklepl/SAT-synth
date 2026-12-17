@@ -99,7 +99,7 @@ PackedMask apply_instruction_mask(const Instruction &instr, const PackedMask &fi
 std::string format_source(int idx, int num_inputs) {
     if (idx == kSourceConstantOne) return "1";
     if (idx <= num_inputs) return std::format("I{}", idx - 1);
-    return std::format("T{}", temp_index_from_source(idx, num_inputs));
+    return std::format("T{}", instruction_index_from_source(idx, num_inputs));
 }
 
 namespace {
@@ -125,7 +125,7 @@ int parse_source(std::string_view text, int num_inputs, std::optional<int> max_p
     if (tok == "1") return kSourceConstantOne;
     if (tok.starts_with('I')) return input_source(parse_source_index(tok, "input", num_inputs));
     if (tok.starts_with('T')) {
-        return temp_source(parse_source_index(tok, "instruction", max_program_length), num_inputs);
+        return instruction_source(parse_source_index(tok, "instruction", max_program_length), num_inputs);
     }
     throw std::runtime_error(std::format("Unknown source argument: {}", tok));
 }
@@ -136,7 +136,7 @@ std::optional<std::string> validate_program_invariants(const Program &program, i
     if (program.outputs.size() != static_cast<std::size_t>(num_outputs)) return "wrong output count";
     for (std::size_t instr_idx = 0; instr_idx < program.instrs.size(); ++instr_idx) {
         const Instruction &instr = program.instrs[instr_idx];
-        const int max_source = temp_source(static_cast<int>(instr_idx), num_inputs) - 1;
+        const int max_source = instruction_source(static_cast<int>(instr_idx), num_inputs) - 1;
         if (!known_op(instr.op)) return "unknown operator";
         for (const int operand : operands(instr)) {
             if (operand < kSourceConstantOne || operand > max_source) return "instruction source out of SSA range";
@@ -482,7 +482,7 @@ void emit_program_cpp(std::ostream &out, const Program &program, int num_inputs,
     const auto source_expression = [num_inputs](int source) {
         if (source == kSourceConstantOne) return std::string("static_cast<Word>(~Word{0})");
         if (source <= num_inputs) return std::format("inputs[{}]", source - 1);
-        return std::format("T{}", temp_index_from_source(source, num_inputs));
+        return std::format("T{}", instruction_index_from_source(source, num_inputs));
     };
     if (const std::optional<std::string> error =
             validate_program_invariants(program, num_inputs, static_cast<int>(program.outputs.size()))) {

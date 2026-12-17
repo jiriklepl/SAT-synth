@@ -116,7 +116,7 @@ void generate_lookup_table_replacements(GeneratorContext &context, GeneratorRun 
     const ProgramDag base_dag = to_dag(base, num_inputs);
 
     for (std::size_t instr_idx = 0; instr_idx < base.instrs.size() && !run.done(); ++instr_idx) {
-        const int target = temp_source(static_cast<int>(instr_idx), num_inputs);
+        const int target = instruction_source(static_cast<int>(instr_idx), num_inputs);
         const Instruction current = normalize_lut(base.instrs[instr_idx]);
 
         // Every set of one to three sources, as a lookup table with the constant (the first of `available`) in
@@ -164,7 +164,7 @@ void generate_substitution_candidates(GeneratorContext &context, GeneratorRun &r
     BaseSimulation &simulation = context.simulation;
     const ProgramDag base_dag = to_dag(base, num_inputs);
 
-    for (int target = temp_source(0, num_inputs); target < sources && !run.done(); ++target) {
+    for (int target = instruction_source(0, num_inputs); target < sources && !run.done(); ++target) {
         // The replacement may be a later source, provided it does not depend on the target.
         const std::vector<bool> depends_on_target = transitive_fanout(base, num_inputs, target);
         for (int replacement = 0; replacement < sources && !run.done(); ++replacement) {
@@ -226,7 +226,7 @@ void generate_replacement_candidates(GeneratorContext &context, GeneratorRun &ru
     const ProgramDag base_dag = to_dag(base, num_inputs);
 
     for (std::size_t instr_idx = 0; instr_idx < base.instrs.size() && !run.done(); ++instr_idx) {
-        const int target = temp_source(static_cast<int>(instr_idx), num_inputs);
+        const int target = instruction_source(static_cast<int>(instr_idx), num_inputs);
         const Instruction &current = base.instrs[instr_idx];
         const std::vector<int> operands = sources_independent_of(base, num_inputs, target);
         // XOR(1, 1) is the only way to spell constant false; no other gate benefits from equal operands.

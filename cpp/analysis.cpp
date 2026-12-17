@@ -56,8 +56,8 @@ std::vector<int> output_cone_sizes(const Program &program, int num_inputs) {
         while (!to_visit.empty()) {
             const int source = to_visit.back();
             to_visit.pop_back();
-            if (!is_temp_source(source, num_inputs, length)) continue;
-            const auto idx = at(temp_index_from_source(source, num_inputs));
+            if (!is_instruction_source(source, num_inputs, length)) continue;
+            const auto idx = at(instruction_index_from_source(source, num_inputs));
             if (visited[idx]) continue;
             visited[idx] = true;
             ++cone_size;
@@ -72,7 +72,9 @@ std::vector<int> instruction_fanouts(const Program &program, int num_inputs) {
     const int length = static_cast<int>(program.instrs.size());
     std::vector<int> fanouts(program.instrs.size(), 0);
     const auto count_use = [&](int source) {
-        if (is_temp_source(source, num_inputs, length)) ++fanouts[at(temp_index_from_source(source, num_inputs))];
+        if (is_instruction_source(source, num_inputs, length)) {
+            ++fanouts[at(instruction_index_from_source(source, num_inputs))];
+        }
     };
     for (const Instruction &instr : program.instrs) {
         for (const int operand : operands(instr)) count_use(operand);
@@ -86,7 +88,7 @@ std::vector<int> instruction_fanouts(const Program &program, int num_inputs) {
 std::vector<std::vector<int>> source_users(const Program &program, int num_inputs) {
     std::vector<std::vector<int>> users(at(source_count(program, num_inputs)));
     for (std::size_t idx = 0; idx < program.instrs.size(); ++idx) {
-        const int user = temp_source(static_cast<int>(idx), num_inputs);
+        const int user = instruction_source(static_cast<int>(idx), num_inputs);
         for (const int operand : operands(program.instrs[idx])) {
             std::vector<int> &readers = users[at(operand)];
             if (readers.empty() || readers.back() != user) readers.push_back(user);
@@ -99,11 +101,11 @@ std::vector<bool> transitive_fanout(const Program &program, int num_inputs, int 
     std::vector<bool> depends(at(source_count(program, num_inputs)), false);
     depends[at(source)] = true;
     // Instructions only read earlier sources, so nothing before `source` can depend on it.
-    const std::size_t first = source <= num_inputs ? 0 : at(temp_index_from_source(source, num_inputs)) + 1;
+    const std::size_t first = source <= num_inputs ? 0 : at(instruction_index_from_source(source, num_inputs)) + 1;
     for (std::size_t idx = first; idx < program.instrs.size(); ++idx) {
         const Operands sources = operands(program.instrs[idx]);
         if (std::ranges::any_of(sources, [&](int operand) { return depends[at(operand)]; })) {
-            depends[at(temp_source(static_cast<int>(idx), num_inputs))] = true;
+            depends[at(instruction_source(static_cast<int>(idx), num_inputs))] = true;
         }
     }
     return depends;
@@ -115,8 +117,8 @@ int independent_instruction_pairs(const Program &program, int num_inputs) {
     int independent = 0;
     for (std::size_t idx = 0; idx < length; ++idx) {
         for (const int source : operands(program.instrs[idx])) {
-            if (!is_temp_source(source, num_inputs, static_cast<int>(length))) continue;
-            const auto dependency = at(temp_index_from_source(source, num_inputs));
+            if (!is_instruction_source(source, num_inputs, static_cast<int>(length))) continue;
+            const auto dependency = at(instruction_index_from_source(source, num_inputs));
             fan_in[idx].set(dependency);
             fan_in[idx] |= fan_in[dependency];
         }
@@ -155,11 +157,11 @@ PackedMask observability_mask(const Program &program, const PackedExamples &pack
         return changed[at(operand)] ? flipped[at(operand)] : values[at(operand)];
     };
 
-    const std::size_t first = source <= num_inputs ? 0 : at(temp_index_from_source(source, num_inputs)) + 1;
+    const std::size_t first = source <= num_inputs ? 0 : at(instruction_index_from_source(source, num_inputs)) + 1;
     for (std::size_t idx = first; idx < program.instrs.size(); ++idx) {
         const Instruction &instr = program.instrs[idx];
         if (std::ranges::none_of(operands(instr), [&](int operand) { return changed[at(operand)]; })) continue;
-        const auto target = at(temp_source(static_cast<int>(idx), num_inputs));
+        const auto target = at(instruction_source(static_cast<int>(idx), num_inputs));
         PackedMask updated = evaluate_instruction(instr, value);
         if (updated == values[target]) continue;
         flipped[target] = std::move(updated);

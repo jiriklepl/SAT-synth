@@ -111,7 +111,7 @@ double deterministic_random_score(const Program &program, unsigned random_seed) 
 
 ProgramScore score_program(const Program &program, int num_inputs, const PackedExamples &packed,
                            const PostProcessScorePhase &phase, unsigned random_seed) {
-    const auto first_temp = static_cast<std::ptrdiff_t>(num_inputs) + 1;
+    const auto first_instruction_source = static_cast<std::ptrdiff_t>(num_inputs) + 1;
     std::optional<std::vector<int>> cached_depths;
     std::optional<std::vector<int>> cached_output_depths;
     std::optional<std::vector<int>> cached_cone_sizes;
@@ -150,10 +150,10 @@ ProgramScore score_program(const Program &program, int num_inputs, const PackedE
         case PostProcessScoreMetric::SumOutputDepth:
             return scalar(sum_of(output_depths()));
         case PostProcessScoreMetric::TotalNodeDepth:
-            return scalar(sum_of(std::span(depths()).subspan(static_cast<std::size_t>(first_temp))));
+            return scalar(sum_of(std::span(depths()).subspan(static_cast<std::size_t>(first_instruction_source))));
         case PostProcessScoreMetric::TotalTreeSize: {
             const std::vector<double> sizes = source_tree_sizes(program, num_inputs);
-            return scalar(std::reduce(sizes.begin() + first_temp, sizes.end(), 0.0));
+            return scalar(std::reduce(sizes.begin() + first_instruction_source, sizes.end(), 0.0));
         }
         case PostProcessScoreMetric::OperatorCost:
             return scalar(operator_cost(program));

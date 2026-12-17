@@ -41,11 +41,11 @@ nlohmann::json xor_spec(int instructions) {
 Program random_program(std::mt19937 &rng, int num_inputs, int num_outputs, int length) {
     Program program;
     for (int instr = 0; instr < length; ++instr) {
-        const int sources = temp_source(instr, num_inputs);
+        const int sources = instruction_source(instr, num_inputs);
         std::uniform_int_distribution<int> source(0, sources - 1);
         program.instrs.push_back({std::uniform_int_distribution<int>(0, 2)(rng), source(rng), source(rng)});
     }
-    std::uniform_int_distribution<int> output(0, temp_source(length, num_inputs) - 1);
+    std::uniform_int_distribution<int> output(0, instruction_source(length, num_inputs) - 1);
     for (int out_idx = 0; out_idx < num_outputs; ++out_idx) program.outputs.push_back(output(rng));
     return program;
 }
@@ -266,11 +266,11 @@ TEST_CASE("local window SAT resynthesis refines against symbolic counterexamples
     Program bloated;
     bloated.instrs = {
         {kOpXor, input_source(0), input_source(1)},
-        {kOpXor, temp_source(0, 3), kSourceConstantOne},
-        {kOpXor, temp_source(1, 3), kSourceConstantOne},
-        {kOpXor, temp_source(2, 3), input_source(2)},
+        {kOpXor, instruction_source(0, 3), kSourceConstantOne},
+        {kOpXor, instruction_source(1, 3), kSourceConstantOne},
+        {kOpXor, instruction_source(2, 3), input_source(2)},
     };
-    bloated.outputs = {temp_source(3, 3)};
+    bloated.outputs = {instruction_source(3, 3)};
 
     SymbolicVerifier verifier(symbolic.quantified);
     PostProcessOptions pp_opts;
@@ -514,7 +514,8 @@ TEST_CASE("VerificationOracle caches verified keys, tracks basis generation, and
     REQUIRE(profile.symbolic_verifier_checks == 1);
 
     // Correct program: T0 = XOR(I0, I1), OUT0 = T0
-    const Program right_prog{.instrs = {{kOpXor, input_source(0), input_source(1)}}, .outputs = {temp_source(0, 2)}};
+    const Program right_prog{.instrs = {{kOpXor, input_source(0), input_source(1)}},
+                             .outputs = {instruction_source(0, 2)}};
     // Timeout <= 0 before verification causes conservative rejection without a Z3 check
     bool timed_out = false;
     REQUIRE(verifier.find_counterexamples(right_prog, 1, 0, &profile, &timed_out).empty());

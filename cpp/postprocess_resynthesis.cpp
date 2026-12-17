@@ -57,11 +57,11 @@ struct WindowFunction {
 };
 
 bool is_instruction(const Program &program, int num_inputs, int source) {
-    return is_temp_source(source, num_inputs, static_cast<int>(program.instrs.size()));
+    return is_instruction_source(source, num_inputs, static_cast<int>(program.instrs.size()));
 }
 
 const Instruction &instruction_at(const Program &program, int num_inputs, int source) {
-    return program.instrs[static_cast<std::size_t>(temp_index_from_source(source, num_inputs))];
+    return program.instrs[static_cast<std::size_t>(instruction_index_from_source(source, num_inputs))];
 }
 
 // Every way to grow {root} into a window of `size` instructions (or into the maximal window, if that is smaller)
@@ -243,7 +243,7 @@ ProgramDag replace_window(const ProgramDag &base, int num_inputs, const Window &
     const auto translate = [&](int local_source) {
         if (local_source == kSourceConstantOne) return kSourceConstantOne;
         if (local_source <= num_window_inputs) return window.inputs[static_cast<std::size_t>(local_source - 1)];
-        return first_fresh + temp_index_from_source(local_source, num_window_inputs);
+        return first_fresh + instruction_index_from_source(local_source, num_window_inputs);
     };
 
     std::map<int, int> rerouted;
@@ -281,7 +281,7 @@ void generate_resynthesis_candidates(GeneratorContext &context, GeneratorRun &ru
     std::set<std::vector<int>> seen_windows;
     std::size_t resynthesized = 0;
     for (std::size_t instr_idx = 0; instr_idx < base.instrs.size(); ++instr_idx) {
-        const int root = temp_source(static_cast<int>(instr_idx), num_inputs);
+        const int root = instruction_source(static_cast<int>(instr_idx), num_inputs);
         for (std::vector<int> &sources : rooted_windows(root, base, num_inputs, users, max_instructions)) {
             if (run.done() || (patience != 0 && resynthesized >= patience)) return;
             if (sources.size() < kMinResynthesisMaxInstructions || !seen_windows.insert(sources).second) {

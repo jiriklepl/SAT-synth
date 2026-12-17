@@ -194,7 +194,7 @@ z3::expr select_bv(ExprCache &cache, std::span<const z3::expr> values, const z3:
 
 // `--force-useful`: an output or a later instruction reads the instruction `instr`.
 z3::expr useful_constraint(z3::context &ctx, ExprCache &cache, const ProgramShape &shape, int instr) {
-    const z3::expr self = source_index(cache, shape, temp_source(instr, shape.num_inputs));
+    const z3::expr self = source_index(cache, shape, instruction_source(instr, shape.num_inputs));
     z3::expr_vector useful(ctx);
     for (int out_idx = 0; out_idx < shape.num_outputs; ++out_idx) {
         useful.push_back(output_selector_var(ctx, shape, out_idx) == self);
@@ -255,7 +255,7 @@ std::vector<z3::expr> build_lut_program(z3::context &ctx, ExprCache &cache, cons
     const z3::expr constant = index(kSourceConstantOne);
 
     for (int instr = 0; instr < shape.program_length; ++instr) {
-        const int self = temp_source(instr, shape.num_inputs);
+        const int self = instruction_source(instr, shape.num_inputs);
         const z3::expr table = table_var(ctx, instr);
         std::vector<z3::expr> selectors;
         selectors.reserve(kLutOperands);
@@ -320,7 +320,7 @@ std::vector<z3::expr> build_gate_program(z3::context &ctx, ExprCache &cache, con
     }
 
     for (int instr = 0; instr < shape.program_length; ++instr) {
-        const int self = temp_source(instr, shape.num_inputs);
+        const int self = instruction_source(instr, shape.num_inputs);
         const auto at = static_cast<std::size_t>(instr);
         const z3::expr &op = ops[at];
         const z3::expr &src1 = src1s[at];

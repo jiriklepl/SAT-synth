@@ -589,7 +589,7 @@ TEST_CASE("post-process local SAT resynthesis keeps later users source-valid") {
     require_equivalent(simplified, examples, 4, 1);
 }
 
-TEST_CASE("post-process local SAT resynthesis materializes fresh temps before surviving users") {
+TEST_CASE("post-process local SAT resynthesis materializes fresh instructions before surviving users") {
     std::vector<Example> examples = {
         make_example("0000", "0"), make_example("0010", "1"),
         make_example("0101", "1"),    make_example("1011", "0"),

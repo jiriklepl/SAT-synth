@@ -50,16 +50,16 @@ constexpr int input_source(int input_idx) {
     return input_idx + 1;
 }
 
-constexpr int temp_source(int temp_idx, int num_inputs) {
-    return num_inputs + 1 + temp_idx;
+constexpr int instruction_source(int instr_idx, int num_inputs) {
+    return num_inputs + 1 + instr_idx;
 }
 
-constexpr int temp_index_from_source(int source, int num_inputs) {
+constexpr int instruction_index_from_source(int source, int num_inputs) {
     return source - num_inputs - 1;
 }
 
-constexpr bool is_temp_source(int source, int num_inputs, int program_length) {
-    const int idx = temp_index_from_source(source, num_inputs);
+constexpr bool is_instruction_source(int source, int num_inputs, int program_length) {
+    const int idx = instruction_index_from_source(source, num_inputs);
     return idx >= 0 && idx < program_length;
 }
 
@@ -71,7 +71,7 @@ struct ProgramShape {
     bool lut3 = false;
 
     constexpr int total_sources() const {
-        return temp_source(program_length, num_inputs);
+        return instruction_source(program_length, num_inputs);
     }
 
     // The number of operands of every instruction.
@@ -127,7 +127,7 @@ struct Program {
 
 // The number of sources of `program`: the constant, the inputs and the instructions.
 constexpr int source_count(const Program &program, int num_inputs) noexcept {
-    return temp_source(static_cast<int>(program.instrs.size()), num_inputs);
+    return instruction_source(static_cast<int>(program.instrs.size()), num_inputs);
 }
 
 // The operands that an instruction reads: two, or three for a lookup table.
@@ -376,7 +376,7 @@ bool has_lut(const Program &program);
 enum class LutTableStyle { Byte, Expression };
 
 // The text of an instruction, `AND(I0, T1)` or `LUT3(0x96, I0, I1, T2)`, and its inverse. `max_program_length`
-// bounds the temporaries that the operands may name.
+// bounds the instructions that the operands may name.
 std::string format_instruction(const Instruction &instr, int num_inputs, LutTableStyle style = LutTableStyle::Byte);
 Instruction parse_instruction(std::string_view text, int num_inputs, std::optional<int> max_program_length);
 void emit_program(std::ostream &out, const Program &program, int num_inputs,

@@ -151,7 +151,7 @@ Program order_dag(const ProgramDag &dag, int num_inputs) {
         if (const auto emitted = emitted_by_key.find(key); emitted != emitted_by_key.end()) {
             remap[old_source] = emitted->second;
         } else {
-            const int new_source = temp_source(static_cast<int>(result.instrs.size()), num_inputs);
+            const int new_source = instruction_source(static_cast<int>(result.instrs.size()), num_inputs);
             remap[old_source] = new_source;
             emitted_by_key[key] = new_source;
             result.instrs.push_back(best_instr);
@@ -179,7 +179,7 @@ Program canonicalize_dag_once(const ProgramDag &dag, int num_inputs) {
 ProgramDag to_dag(const Program &program, int num_inputs) {
     ProgramDag dag;
     for (std::size_t idx = 0; idx < program.instrs.size(); ++idx) {
-        dag.instructions.emplace_hint(dag.instructions.end(), temp_source(static_cast<int>(idx), num_inputs),
+        dag.instructions.emplace_hint(dag.instructions.end(), instruction_source(static_cast<int>(idx), num_inputs),
                                       program.instrs[idx]);
     }
     dag.outputs = program.outputs;
@@ -187,7 +187,7 @@ ProgramDag to_dag(const Program &program, int num_inputs) {
 }
 
 int fresh_source(const ProgramDag &dag, int num_inputs) {
-    return dag.instructions.empty() ? temp_source(0, num_inputs) : dag.instructions.rbegin()->first + 1;
+    return dag.instructions.empty() ? instruction_source(0, num_inputs) : dag.instructions.rbegin()->first + 1;
 }
 
 Program canonicalize_dag(const ProgramDag &dag, int num_inputs) {
