@@ -23,10 +23,6 @@ _SCRIPT = _ROOT / "build_assumptions.py"
 # Too large for --dump-dataset; their hand-written Programs are built without a dump.
 _NOT_MATERIALIZED = {"excitable", "cyclic"}
 
-# The builder silently falls back to an exact DNF, which is several times longer, when its hand-written Program for a
-# Dataset does not match the Examples. These limits make that fallback fail the test.
-_LENGTH_LIMITS = {"fluid": 10, "critters": 19, "traffic": 18}
-
 
 @functools.cache
 def _sat_synth_cpp() -> Path:
@@ -56,8 +52,14 @@ def _dump(name: str) -> str:
     return result.stdout
 
 
+def _header(program: str, key: str) -> str | None:
+    """The value of the header line `# KEY: VALUE` of the program, or None if it has none."""
+    prefix = f"# {key}: "
+    return next((line.removeprefix(prefix) for line in program.splitlines() if line.startswith(prefix)), None)
+
+
 def _required_instructions(program: str) -> int:
-    return int(next(line.split(":")[1] for line in program.splitlines() if line.startswith("# required-instructions:")))
+    return int(_header(program, "required-instructions"))
 
 
 def _eval_program_lines(lines: list[str], inputs: list[bool], num_outputs: int) -> list[bool]:
@@ -146,7 +148,7 @@ class ReferenceProgramTests(unittest.TestCase):
                     program = self.build("--dataset", name)
                 else:
                     program = self.build("--dataset", name, "-", stdin=_dump(name))
-                self.assertLessEqual(_required_instructions(program), _LENGTH_LIMITS.get(name, 2000))
+                self.assertIsNone(_header(program, "fallback"))
                 self.assert_passes_assume(program, ["--dataset", name])
 
     def test_states_sets_the_state_count_of_the_hand_written_program(self) -> None:
@@ -160,9 +162,53 @@ class ReferenceProgramTests(unittest.TestCase):
                 self.assertLessEqual(_required_instructions(program), 100)
                 self.assert_passes_assume(program, ["--config", dataset_file.name])
 
+    def test_states_below_the_minimum_of_the_dataset_are_refused(self) -> None:
+        for name, states, error in [
+            ("cyclic", "1", "cyclic.states must be at least 2"),
+            ("excitable", "2", "excitable.states must be at least 3"),
+            ("cyclic-compressed", "1", "cyclic-compressed.states must be at least 2"),
+            ("excitable-compressed", "2", "excitable-compressed.states must be at least 3"),
+        ]:
+            with self.subTest(name=name):
+                result = _run([sys.executable, _SCRIPT, "--dataset", name, "--states", states, "-"], stdin="")
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(f"error: argument --states: {error}", result.stderr)
+
+    def test_a_state_count_other_than_the_default_runs_with_a_matching_config(self) -> None:
+        for name in ["excitable", "cyclic"]:
+            with self.subTest(name=name), tempfile.NamedTemporaryFile("w", suffix=".json") as dataset_file:
+                program = self.build("--dataset", name, "--states", "3")
+                run_with = _header(program, "run with")
+                self.assertRegex(run_with, r"^--config DATASET\.json (--instructions \d+ )?--assume <this-file>, ")
+                dataset_json = json.loads(run_with.split(", where DATASET.json is ", 1)[1])
+                self.assertEqual(dataset_json, {"type": name, name: {"states": 3}})
+                json.dump(dataset_json, dataset_file)
+                dataset_file.flush()
+                self.assert_passes_assume(program, ["--config", dataset_file.name])
+
+    def test_a_dump_with_another_state_count_and_no_states_gets_a_dnf_that_says_why(self) -> None:
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as dataset_file:
+            json.dump({"type": "excitable-compressed", "excitable-compressed": {"states": 5}}, dataset_file)
+            dataset_file.flush()
+            dump = _run([_sat_synth_cpp(), "--config", dataset_file.name, "--dump-dataset", "--quiet"]).stdout
+            program = self.build("--dataset", "excitable-compressed", "-", stdin=dump)
+            self.assertEqual(
+                _header(program, "fallback"),
+                "exact DNF, as the hand-written program of excitable-compressed with 8 states per cell gets an example "
+                "wrong; give --states if the dump has another number of states per cell",
+            )
+            self.assert_passes_assume(program, ["--config", dataset_file.name])
+
     def test_a_dataset_without_a_hand_written_program_gets_a_dnf(self) -> None:
         program = self.build("--dataset", "adder", "-", stdin=_dump("adder"))
+        self.assertEqual(_header(program, "fallback"), "exact DNF, as adder has no hand-written program")
         self.assert_passes_assume(program, ["--dataset", "adder"])
+
+    def test_the_hand_written_program_of_a_dataset_is_not_used_for_the_examples_of_another(self) -> None:
+        program = self.build("--dataset", "life", "-", stdin=_dump("maze"))
+        self.assertEqual(_header(program, "fallback"),
+                         "exact DNF, as the hand-written program of life gets an example wrong")
+        self.assert_passes_assume(program, ["--dataset", "maze"])
 
     def test_strategy_dnf_passes_assume(self) -> None:
         program = self.build("--dataset", "life-compressed", "--strategy", "dnf", "-", stdin=_dump("life-compressed"))

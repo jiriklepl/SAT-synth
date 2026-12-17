@@ -17,20 +17,15 @@ import functools
 import json
 import operator
 import os
+import re
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple, TextIO
 
 IOList = list[bool | None]
 Example = dict[str, IOList]
-
-# The Datasets whose hand-written Program depends on the number of states per cell, `<name>.states` in their JSON.
-_STATE_COUNT_DATASETS = {"excitable", "excitable-compressed", "cyclic", "cyclic-compressed"}
-
-# The Datasets too large for --dump-dataset, whose hand-written Programs are built without their Examples.
-NOT_MATERIALIZED = {"excitable", "cyclic"}
 
 
 class Dataset(NamedTuple):
@@ -479,119 +474,191 @@ class _HandWrittenProgram(NamedTuple):
     length: int
 
 
-# The input and output counts of the cellular automaton datasets whose layout does not depend on a state count.
-_FIXED_SHAPES = {
-    "life": (9, 1),
-    "life-compressed": (7, 1),
-    "maze": (9, 1),
-    "maze-compressed": (7, 1),
-    "brian": (18, 2),
-    "brian-compressed": (8, 2),
-    "fire": (10, 2),
-    "fire-compressed": (6, 2),
-    "wire": (18, 2),
-    "wire-compressed": (8, 2),
-    "fluid": (16, 4),
-    "critters": (4, 4),
-    "traffic": (7, 2),
+_Shape = tuple[int, int]
+
+
+class _HandWritten(NamedTuple):
+    """How to build the hand-written Program of a cellular automaton dataset."""
+
+    # The Outputs of the Program, from the builder and the number of states per cell (0 if the Dataset has none).
+    outputs: Callable[[ProgramBuilder, int], list[Source]]
+    # The Input and Output counts, or for a Dataset with a state count, the function of that count that gives them.
+    shape: _Shape | Callable[[int], _Shape]
+    # Whether --dump-dataset gives the Examples of the Dataset with its default state count.
+    materialized: bool = True
+
+    @property
+    def takes_state_count(self) -> bool:
+        return callable(self.shape)
+
+    def build(self, state_count: int) -> _HandWrittenProgram:
+        num_inputs, num_outputs = self.shape(state_count) if callable(self.shape) else self.shape
+        builder = ProgramBuilder(num_inputs)
+        return _HandWrittenProgram(num_inputs, num_outputs, *builder.program_lines(self.outputs(builder, state_count)))
+
+
+def _raw_shape(state_count: int) -> _Shape:
+    bits = _required_bits(state_count)
+    return 9 * bits, bits
+
+
+def _compressed_shape(state_count: int) -> _Shape:
+    bits = _required_bits(state_count)
+    return bits + 6, bits
+
+
+def _life(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    neighbors = _raw_neighbor_count(builder, bits_per_state=1, cell_count=9, counted_state=1)
+    return _life_outputs(builder, builder.input(0), neighbors)
+
+
+def _life_compressed(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    return _life_outputs(builder, builder.input(6), _compressed_moore_count(builder))
+
+
+def _maze(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    neighbors = _raw_neighbor_count(builder, bits_per_state=1, cell_count=9, counted_state=1)
+    return _maze_outputs(builder, builder.input(0), neighbors)
+
+
+def _maze_compressed(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    return _maze_outputs(builder, builder.input(6), _compressed_moore_count(builder))
+
+
+def _brian(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    neighbors = _raw_neighbor_count(builder, bits_per_state=2, cell_count=9, counted_state=1)
+    return _brian_outputs(builder, _input_bits(builder, 0, 2), neighbors)
+
+
+def _brian_compressed(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    return _brian_outputs(builder, _input_bits(builder, 6, 2), _compressed_moore_count(builder))
+
+
+def _fire(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    neighbors = _raw_neighbor_any(builder, bits_per_state=2, cell_count=5, counted_state=2)
+    return _fire_outputs(builder, _input_bits(builder, 0, 2), neighbors)
+
+
+def _fire_compressed(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    return _fire_outputs(builder, _input_bits(builder, 4, 2), _gt_zero(builder, _compressed_fire_count(builder)))
+
+
+def _wire(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    neighbors = _raw_neighbor_count(builder, bits_per_state=2, cell_count=9, counted_state=2)
+    return _wire_outputs(builder, _input_bits(builder, 0, 2), neighbors)
+
+
+def _wire_compressed(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    return _wire_outputs(builder, _input_bits(builder, 6, 2), _compressed_moore_count(builder))
+
+
+def _excitable(builder: ProgramBuilder, state_count: int) -> list[Source]:
+    bits = _required_bits(state_count)
+    return _excitable_outputs(
+        builder,
+        center_bits=_input_bits(builder, 0, bits),
+        has_excited_neighbor=_raw_neighbor_any(builder, bits_per_state=bits, cell_count=9, counted_state=1),
+        state_count=state_count,
+    )
+
+
+def _excitable_compressed(builder: ProgramBuilder, state_count: int) -> list[Source]:
+    return _excitable_outputs(
+        builder,
+        center_bits=_input_bits(builder, 6, _required_bits(state_count)),
+        has_excited_neighbor=_gt_zero(builder, _compressed_moore_count(builder)),
+        state_count=state_count,
+    )
+
+
+def _cyclic(builder: ProgramBuilder, state_count: int) -> list[Source]:
+    bits = _required_bits(state_count)
+    has_successor = [
+        _raw_neighbor_any(builder, bits_per_state=bits, cell_count=9, counted_state=(center + 1) % state_count)
+        for center in range(state_count)
+    ]
+    return _cyclic_outputs(
+        builder,
+        center_bits=_input_bits(builder, 0, bits),
+        successor_has_neighbor=has_successor,
+        state_count=state_count,
+    )
+
+
+def _cyclic_compressed(builder: ProgramBuilder, state_count: int) -> list[Source]:
+    return _cyclic_outputs(
+        builder,
+        center_bits=_input_bits(builder, 6, _required_bits(state_count)),
+        successor_has_neighbor=_gt_zero(builder, _compressed_moore_count(builder)),
+        state_count=state_count,
+    )
+
+
+def _fluid(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    # Each neighbor contributes the one particle that heads into the cell; inputs are four bits per neighbor.
+    up, down, left, right = (builder.input(4 * cell + bit) for cell, bit in ((1, 0), (0, 1), (3, 2), (2, 3)))
+    return _fluid_outputs(builder, up, down, left, right)
+
+
+def _critters(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    return _critters_outputs(builder, _input_bits(builder, 0, 4))
+
+
+def _traffic(builder: ProgramBuilder, _state_count: int) -> list[Source]:
+    return _traffic_outputs(
+        builder,
+        builder.input(0),
+        _input_bits(builder, 1, 2),
+        _input_bits(builder, 3, 2),
+        _input_bits(builder, 5, 2),
+    )
+
+
+# The cellular automaton datasets that have a hand-written Program. Every other Dataset gets an exact DNF.
+_HAND_WRITTEN: dict[str, _HandWritten] = {
+    "gol": _HandWritten(_life_compressed, (7, 1)),
+    "life": _HandWritten(_life, (9, 1)),
+    "life-compressed": _HandWritten(_life_compressed, (7, 1)),
+    "maze": _HandWritten(_maze, (9, 1)),
+    "maze-compressed": _HandWritten(_maze_compressed, (7, 1)),
+    "brian": _HandWritten(_brian, (18, 2)),
+    "brian-compressed": _HandWritten(_brian_compressed, (8, 2)),
+    "fire": _HandWritten(_fire, (10, 2)),
+    "fire-compressed": _HandWritten(_fire_compressed, (6, 2)),
+    "wire": _HandWritten(_wire, (18, 2)),
+    "wire-compressed": _HandWritten(_wire_compressed, (8, 2)),
+    "excitable": _HandWritten(_excitable, _raw_shape, materialized=False),
+    "excitable-compressed": _HandWritten(_excitable_compressed, _compressed_shape),
+    "cyclic": _HandWritten(_cyclic, _raw_shape, materialized=False),
+    "cyclic-compressed": _HandWritten(_cyclic_compressed, _compressed_shape),
+    "fluid": _HandWritten(_fluid, (16, 4)),
+    "critters": _HandWritten(_critters, (4, 4)),
+    "traffic": _HandWritten(_traffic, (7, 2)),
 }
 
+# The Datasets whose hand-written Program depends on the number of states per cell, `<name>.states` in their JSON.
+_STATE_COUNT_DATASETS = sorted(name for name, hand_written in _HAND_WRITTEN.items() if hand_written.takes_state_count)
 
-def _state_count(dataset_name: str, states: int | None) -> int:
-    """`states`, or else the default number of states per cell of the Dataset."""
-    if states is not None:
-        return states
+# The Datasets too large for --dump-dataset, whose hand-written Programs are built without their Examples.
+NOT_MATERIALIZED = frozenset(name for name, hand_written in _HAND_WRITTEN.items() if not hand_written.materialized)
+
+
+def _default_state_count(dataset_name: str) -> int:
     return int(_load_dataset_json(dataset_name)["defaults"][dataset_name]["states"])
 
 
-def _hand_written_program(dataset_name: str, states: int | None = None) -> _HandWrittenProgram | None:
-    """The hand-written Program of a cellular automaton dataset, or None if it has none.
+def _state_count(dataset_name: str, states: int | None) -> int:
+    """`states`, or else the default number of states per cell of the Dataset.
 
-    `states` is the number of states per cell of a Dataset in _STATE_COUNT_DATASETS (default: the Dataset's)."""
-    if dataset_name == "gol":
-        dataset_name = "life-compressed"
-    shape = _FIXED_SHAPES.get(dataset_name)
-    state_count = bits = 0
-    if dataset_name in _STATE_COUNT_DATASETS:
-        state_count = _state_count(dataset_name, states)
-        bits = _required_bits(state_count)
-        shape = (bits + 6, bits) if dataset_name.endswith("-compressed") else (9 * bits, bits)
-    if shape is None:
-        return None
-
-    builder = ProgramBuilder(shape[0])
-    if dataset_name == "life":
-        neighbors = _raw_neighbor_count(builder, bits_per_state=1, cell_count=9, counted_state=1)
-        outputs = _life_outputs(builder, builder.input(0), neighbors)
-    elif dataset_name == "life-compressed":
-        outputs = _life_outputs(builder, builder.input(6), _compressed_moore_count(builder))
-    elif dataset_name == "maze":
-        neighbors = _raw_neighbor_count(builder, bits_per_state=1, cell_count=9, counted_state=1)
-        outputs = _maze_outputs(builder, builder.input(0), neighbors)
-    elif dataset_name == "maze-compressed":
-        outputs = _maze_outputs(builder, builder.input(6), _compressed_moore_count(builder))
-    elif dataset_name == "brian":
-        neighbors = _raw_neighbor_count(builder, bits_per_state=2, cell_count=9, counted_state=1)
-        outputs = _brian_outputs(builder, _input_bits(builder, 0, 2), neighbors)
-    elif dataset_name == "brian-compressed":
-        outputs = _brian_outputs(builder, _input_bits(builder, 6, 2), _compressed_moore_count(builder))
-    elif dataset_name == "fire":
-        neighbors = _raw_neighbor_any(builder, bits_per_state=2, cell_count=5, counted_state=2)
-        outputs = _fire_outputs(builder, _input_bits(builder, 0, 2), neighbors)
-    elif dataset_name == "fire-compressed":
-        outputs = _fire_outputs(builder, _input_bits(builder, 4, 2), _gt_zero(builder, _compressed_fire_count(builder)))
-    elif dataset_name == "wire":
-        neighbors = _raw_neighbor_count(builder, bits_per_state=2, cell_count=9, counted_state=2)
-        outputs = _wire_outputs(builder, _input_bits(builder, 0, 2), neighbors)
-    elif dataset_name == "wire-compressed":
-        outputs = _wire_outputs(builder, _input_bits(builder, 6, 2), _compressed_moore_count(builder))
-    elif dataset_name == "excitable":
-        outputs = _excitable_outputs(
-            builder,
-            center_bits=_input_bits(builder, 0, bits),
-            has_excited_neighbor=_raw_neighbor_any(builder, bits_per_state=bits, cell_count=9, counted_state=1),
-            state_count=state_count,
-        )
-    elif dataset_name == "excitable-compressed":
-        outputs = _excitable_outputs(
-            builder,
-            center_bits=_input_bits(builder, 6, bits),
-            has_excited_neighbor=_gt_zero(builder, _compressed_moore_count(builder)),
-            state_count=state_count,
-        )
-    elif dataset_name == "cyclic":
-        has_successor = [
-            _raw_neighbor_any(builder, bits_per_state=bits, cell_count=9, counted_state=(center + 1) % state_count)
-            for center in range(state_count)
-        ]
-        outputs = _cyclic_outputs(
-            builder,
-            center_bits=_input_bits(builder, 0, bits),
-            successor_has_neighbor=has_successor,
-            state_count=state_count,
-        )
-    elif dataset_name == "cyclic-compressed":
-        outputs = _cyclic_outputs(
-            builder,
-            center_bits=_input_bits(builder, 6, bits),
-            successor_has_neighbor=_gt_zero(builder, _compressed_moore_count(builder)),
-            state_count=state_count,
-        )
-    elif dataset_name == "fluid":
-        # Each neighbor contributes the one particle that heads into the cell; inputs are four bits per neighbor.
-        up, down, left, right = (builder.input(4 * cell + bit) for cell, bit in ((1, 0), (0, 1), (3, 2), (2, 3)))
-        outputs = _fluid_outputs(builder, up, down, left, right)
-    elif dataset_name == "critters":
-        outputs = _critters_outputs(builder, _input_bits(builder, 0, 4))
-    else:
-        outputs = _traffic_outputs(
-            builder,
-            builder.input(0),
-            _input_bits(builder, 1, 2),
-            _input_bits(builder, 3, 2),
-            _input_bits(builder, 5, 2),
-        )
-    return _HandWrittenProgram(*shape, *builder.program_lines(outputs))
+    Raises ValueError with the error of the Dataset's JSON if the count breaks one of its constraints."""
+    state_count = _default_state_count(dataset_name) if states is None else states
+    for constraint in _load_dataset_json(dataset_name).get("constraints", []):
+        minimum = re.fullmatch(r"state_count >= (\d+)", constraint["check"])
+        if minimum is None:
+            raise ValueError(f"cannot check the constraint {constraint['check']!r} of {dataset_name}")
+        if state_count < int(minimum[1]):
+            raise ValueError(constraint["error"])
+    return state_count
 
 
 _GATE_OPERATORS = {"AND": operator.and_, "OR": operator.or_, "XOR": operator.xor}
@@ -648,6 +715,13 @@ def _check_examples(examples: list[Example], num_inputs: int, num_outputs: int) 
     return by_input
 
 
+class _ReferenceProgram(NamedTuple):
+    lines: list[str]
+    length: int
+    # Why the circuit strategy built an exact DNF; None if it used the hand-written Program, or for the dnf strategy.
+    fallback: str | None
+
+
 def build_reference_program(
     examples: list[Example],
     num_inputs: int,
@@ -661,17 +735,48 @@ def build_reference_program(
 
     With the circuit strategy, the program is the hand-written Program of `dataset_name` if that computes every
     Example, with `states` states per cell where the Dataset has a state count. Otherwise it is an exact DNF."""
+    program = _build_reference_program(
+        examples, num_inputs, num_outputs, dataset_name=dataset_name, strategy=strategy, states=states
+    )
+    return program.lines, program.length
+
+
+def _build_reference_program(
+    examples: list[Example],
+    num_inputs: int,
+    num_outputs: int,
+    *,
+    dataset_name: str | None,
+    strategy: str,
+    states: int | None,
+) -> _ReferenceProgram:
     if strategy not in {"circuit", "dnf"}:
         raise ValueError(f"Unknown strategy: {strategy}")
     by_input = _check_examples(examples, num_inputs, num_outputs)
-    if strategy == "circuit" and dataset_name is not None:
-        hand_written = _hand_written_program(dataset_name, states)
-        if (
-            hand_written is not None
-            and (hand_written.num_inputs, hand_written.num_outputs) == (num_inputs, num_outputs)
-            and _computes(hand_written.lines, by_input)
-        ):
-            return hand_written.lines, hand_written.length
+    fallback = None
+    if strategy == "circuit":
+        hand_written = _HAND_WRITTEN.get(dataset_name) if dataset_name is not None else None
+        if dataset_name is None:
+            fallback = "--dataset is not given"
+        elif hand_written is None:
+            fallback = f"{dataset_name} has no hand-written program"
+        else:
+            state_count = _state_count(dataset_name, states) if hand_written.takes_state_count else 0
+            program = hand_written.build(state_count)
+            described = f"the hand-written program of {dataset_name}"
+            if hand_written.takes_state_count:
+                described += f" with {state_count} states per cell"
+            if (program.num_inputs, program.num_outputs) != (num_inputs, num_outputs):
+                fallback = (
+                    f"{described} has {program.num_inputs} inputs and {program.num_outputs} outputs, and the "
+                    f"examples {num_inputs} and {num_outputs}"
+                )
+            elif not _computes(program.lines, by_input):
+                fallback = f"{described} gets an example wrong"
+            else:
+                return _ReferenceProgram(program.lines, program.length, None)
+            if hand_written.takes_state_count and states is None:
+                fallback += "; give --states if the dump has another number of states per cell"
 
     builder = ProgramBuilder(num_inputs)
     minterm_cache: dict[tuple[bool, ...], Source] = {}
@@ -689,7 +794,7 @@ def build_reference_program(
             if outputs[out_idx] is True
         ]
         output_sources.append(builder.or_all(true_terms))
-    return builder.program_lines(output_sources)
+    return _ReferenceProgram(*builder.program_lines(output_sources), fallback)
 
 
 def _read_dump_argument(path: str) -> Dataset:
@@ -725,22 +830,26 @@ def main() -> None:
     parser.add_argument("--max-generated-instructions", type=int, default=20000, help="Abort if the length of the reference program exceeds this")
     args = parser.parse_args()
 
-    if args.states is not None and args.dataset not in _STATE_COUNT_DATASETS:
-        parser.error(f"--states applies only to {', '.join(sorted(_STATE_COUNT_DATASETS))}")
+    if args.states is not None:
+        if args.dataset not in _STATE_COUNT_DATASETS:
+            parser.error(f"--states applies only to {', '.join(_STATE_COUNT_DATASETS)}")
+        try:
+            _state_count(args.dataset, args.states)
+        except ValueError as error:
+            parser.error(f"argument --states: {error}")
     if args.dump is None:
         if args.dataset not in NOT_MATERIALIZED:
             parser.error("give the JSON of sat_synth_cpp --dump-dataset, or - to read it from stdin")
         if args.strategy == "dnf":
             parser.error(f"{args.dataset} is not materialized, so there are no examples to build a DNF from")
-        hand_written = _hand_written_program(args.dataset, args.states)
-        assert hand_written is not None
-        lines, length = hand_written.lines, hand_written.length
+        hand_written = _HAND_WRITTEN[args.dataset].build(_state_count(args.dataset, args.states))
+        program = _ReferenceProgram(hand_written.lines, hand_written.length, None)
         num_inputs, num_outputs = hand_written.num_inputs, hand_written.num_outputs
         instruction_budget = int(_load_dataset_json(args.dataset)["instructions"])
         examples = "not checked, as the dataset is not materialized; sat_synth_cpp --assume checks them"
     else:
         dataset = _read_dump_argument(args.dump)
-        lines, length = build_reference_program(
+        program = _build_reference_program(
             dataset.examples,
             dataset.num_inputs,
             dataset.num_outputs,
@@ -751,6 +860,7 @@ def main() -> None:
         num_inputs, num_outputs = dataset.num_inputs, dataset.num_outputs
         instruction_budget = dataset.instruction_budget
         examples = str(len(dataset.examples))
+    lines, length = program.lines, program.length
     if args.instructions is not None:
         instruction_budget = args.instructions
     if length > args.max_generated_instructions:
@@ -765,12 +875,20 @@ def main() -> None:
         f"# inputs: {num_inputs}",
         f"# outputs: {num_outputs}",
         f"# strategy: {args.strategy}",
-        f"# required-instructions: {length}",
     ]
-    if instruction_budget != length:
-        output_lines.append(f"# run with: --instructions {length} --assume <this-file>")
+    if program.fallback is not None:
+        output_lines.append(f"# fallback: exact DNF, as {program.fallback}")
+    output_lines.append(f"# required-instructions: {length}")
+    instructions = f"--instructions {length} " if instruction_budget != length else ""
+    hand_written_used = args.strategy == "circuit" and program.fallback is None
+    if hand_written_used and args.states is not None and args.states != _default_state_count(args.dataset):
+        # --dataset selects the default state count, so the Dataset with this one needs a Dataset JSON of its own.
+        selector = json.dumps({"type": args.dataset, args.dataset: {"states": args.states}})
+        output_lines.append(
+            f"# run with: --config DATASET.json {instructions}--assume <this-file>, where DATASET.json is {selector}"
+        )
     else:
-        output_lines.append("# run with: --assume <this-file>")
+        output_lines.append(f"# run with: {instructions}--assume <this-file>")
     output_lines.extend(lines)
 
     output = "\n".join(output_lines) + "\n"

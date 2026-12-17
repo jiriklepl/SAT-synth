@@ -52,8 +52,8 @@ python3 build_assumptions.py --dataset life-compressed /tmp/life-compressed.json
 ```
 
 `build_assumptions.py` emits a complete program in the `--assume` file format accepted by `sat_synth_cpp`. A complete assumed program is checked against the dataset directly, without a solver query, so this is also the way to verify or post-process a program you already have.
-The default `circuit` strategy uses the hand-written Program of the cellular automaton dataset named by `--dataset` if it computes every Example, and falls back to exact DNF otherwise. Use `--strategy dnf` to force the exact DNF built from the Examples. If the header reports `required-instructions`, pass that value with `--instructions` when it differs from the dataset default.
-`excitable` and `cyclic` are not Materialized, so `--dump-dataset` refuses them; `python3 build_assumptions.py --dataset cyclic` builds their hand-written Programs without a dump, and `sat_synth_cpp --assume` checks them symbolically. `--states` sets the number of states per cell of these two and of their compressed variants.
+The default `circuit` strategy uses the hand-written Program of the cellular automaton dataset named by `--dataset` if it computes every Example, and falls back to exact DNF otherwise. Use `--strategy dnf` to force the exact DNF built from the Examples. When the `circuit` strategy builds a DNF, the `fallback` line of the header says why. If the header reports `required-instructions`, pass that value with `--instructions` when it differs from the dataset default.
+`excitable` and `cyclic` are not Materialized, so `--dump-dataset` refuses them; `python3 build_assumptions.py --dataset cyclic` builds their hand-written Programs without a dump, and `sat_synth_cpp --assume` checks them symbolically. `--states` sets the number of states per cell of these two and of their compressed variants, at least the minimum that their Dataset JSON sets. `--dataset` selects the default number, so for any other the `run with` line of the header gives the Dataset JSON to pass with `--config` instead.
 
 ## Lower Bounds (`minimality/`)
 
