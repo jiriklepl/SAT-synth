@@ -222,11 +222,11 @@ TEST_CASE("end-to-end symbolic synthesis and post-processing match full truth ta
 
     nlohmann::json gol1 = default_dataset_selector("gol1");
 
-    for (const nlohmann::json &spec_cfg : {adder, sloppy, gol1}) {
-        const Dataset exact = build_dataset_from_json(spec_cfg);
+    for (const nlohmann::json &definition : {adder, sloppy, gol1}) {
+        const Dataset exact = build_dataset_from_json(definition);
         REQUIRE(exact.fully_materialized);
 
-        const Dataset symbolic = build_dataset_from_json(spec_cfg, sym_opts);
+        const Dataset symbolic = build_dataset_from_json(definition, sym_opts);
         REQUIRE_FALSE(symbolic.fully_materialized);
         REQUIRE(symbolic.examples.size() == 2);
 

@@ -73,10 +73,10 @@ CliRunResult invoke_cli_args(const std::vector<std::string> &args, const std::st
     return {.returncode = rc, .stdout_text = out.str(), .stderr_text = err.str()};
 }
 
-CliRunResult invoke_cli_config(const json &config_json, const std::vector<std::string> &extra_args = {},
+CliRunResult invoke_cli_dataset(const json &dataset_json, const std::vector<std::string> &extra_args = {},
                                const std::string &stdin_text = {}) {
-    const TempFile cfg_file(config_json.dump(), ".json");
-    std::vector<std::string> args = {"--config", cfg_file.path.string()};
+    const TempFile dataset_file(dataset_json.dump(), ".json");
+    std::vector<std::string> args = {"--config", dataset_file.path.string()};
     args.insert(args.end(), extra_args.begin(), extra_args.end());
     return invoke_cli_args(args, stdin_text);
 }
@@ -104,18 +104,18 @@ std::vector<Example> examples_from_json(const json &examples_json) {
     return result;
 }
 
-void assert_cli_solves(const json &config_json, const std::vector<std::string> &extra_args = {}) {
-    const CliRunResult res = invoke_cli_config(config_json, extra_args);
+void assert_cli_solves(const json &dataset_json, const std::vector<std::string> &extra_args = {}) {
+    const CliRunResult res = invoke_cli_dataset(dataset_json, extra_args);
     INFO("stderr: " << res.stderr_text);
     REQUIRE(res.returncode == 0);
-    const int num_inputs = config_json.at("num_inputs").get<int>();
-    const int num_outputs = config_json.at("num_outputs").get<int>();
+    const int num_inputs = dataset_json.at("num_inputs").get<int>();
+    const int num_outputs = dataset_json.at("num_outputs").get<int>();
     const Program program = parse_emitted_program(res.stdout_text, num_inputs, num_outputs);
-    const std::vector<Example> examples = examples_from_json(config_json.at("examples"));
+    const std::vector<Example> examples = examples_from_json(dataset_json.at("examples"));
     REQUIRE(verify_program(program, examples, num_inputs, num_outputs).empty());
 }
 
-json make_xor_config(int instructions = 1) {
+json make_xor_dataset(int instructions = 1) {
     return {
         {"num_inputs", 2},
         {"num_outputs", 1},
@@ -139,22 +139,22 @@ TEST_CASE("CLI --help prints usage and returns 0") {
 }
 
 TEST_CASE("CLI solves XOR with CEGIS") {
-    assert_cli_solves(make_xor_config(1),
+    assert_cli_solves(make_xor_dataset(1),
                       {"--cegis", "--cegis-initial-size", "1", "--cegis-counterexamples", "1", "--no-shuffle"});
 }
 
 TEST_CASE("CLI solves a Dataset with don't-care outputs") {
-    const json config = {
+    const json dataset = {
         {"num_inputs", 1},
         {"num_outputs", 1},
         {"instructions", 0},
         {"examples", {{{"inputs", {false}}, {"outputs", {nullptr}}}}},
     };
-    assert_cli_solves(config);
+    assert_cli_solves(dataset);
 }
 
 TEST_CASE("CLI solves with encoding flags") {
-    const json config = {
+    const json dataset = {
         {"num_inputs", 2},
         {"num_outputs", 1},
         {"instructions", 1},
@@ -166,14 +166,14 @@ TEST_CASE("CLI solves with encoding flags") {
              {{"inputs", {true, true}}, {"outputs", {true}}},
          }},
     };
-    assert_cli_solves(config, {"--force-ordered"});
-    assert_cli_solves(config, {"--force-useful"});
-    assert_cli_solves(config, {"--encode-boolean"});
-    assert_cli_solves(config, {"--balanced-select"});
+    assert_cli_solves(dataset, {"--force-ordered"});
+    assert_cli_solves(dataset, {"--force-useful"});
+    assert_cli_solves(dataset, {"--encode-boolean"});
+    assert_cli_solves(dataset, {"--balanced-select"});
 }
 
 TEST_CASE("CLI UNSAT returns non-zero exit code") {
-    const json config = {
+    const json dataset = {
         {"num_inputs", 1},
         {"num_outputs", 1},
         {"instructions", 0},
@@ -183,14 +183,14 @@ TEST_CASE("CLI UNSAT returns non-zero exit code") {
              {{"inputs", {false}}, {"outputs", {true}}},
          }},
     };
-    const CliRunResult res = invoke_cli_config(config);
+    const CliRunResult res = invoke_cli_dataset(dataset);
     REQUIRE(res.returncode != 0);
 }
 
 TEST_CASE("CLI solves the adder given by type and as a built-in Dataset") {
-    const json config = {{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}};
-    const Dataset expected = build_dataset_from_json(config);
-    const CliRunResult res = invoke_cli_config(config, {"--no-shuffle"});
+    const json dataset = {{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}};
+    const Dataset expected = build_dataset_from_json(dataset);
+    const CliRunResult res = invoke_cli_dataset(dataset, {"--no-shuffle"});
     INFO("stderr: " << res.stderr_text);
     REQUIRE(res.returncode == 0);
     const Program prog = parse_emitted_program(res.stdout_text, expected.num_inputs, expected.num_outputs);
@@ -208,40 +208,40 @@ TEST_CASE("CLI solves the adder given by type and as a built-in Dataset") {
 }
 
 TEST_CASE("CLI handles --assume from file, stdin, contradictory assumptions, and missing file") {
-    const json config = make_xor_config(1);
+    const json dataset = make_xor_dataset(1);
 
     SECTION("assume file") {
         const TempFile assume_file("# fixed xor\nT0: XOR(I0, I1)\nOUT0: T0\n", ".txt");
-        assert_cli_solves(config, {"--assume", assume_file.path.string()});
+        assert_cli_solves(dataset, {"--assume", assume_file.path.string()});
     }
 
     SECTION("assume stdin") {
-        const CliRunResult res = invoke_cli_config(config, {"--assume", "-"}, "T0: XOR(I0, I1)\nOUT0: T0\n");
+        const CliRunResult res = invoke_cli_dataset(dataset, {"--assume", "-"}, "T0: XOR(I0, I1)\nOUT0: T0\n");
         INFO("stderr: " << res.stderr_text);
         REQUIRE(res.returncode == 0);
         const Program prog = parse_emitted_program(res.stdout_text, 2, 1);
-        const std::vector<Example> examples = examples_from_json(config.at("examples"));
+        const std::vector<Example> examples = examples_from_json(dataset.at("examples"));
         REQUIRE(verify_program(prog, examples, 2, 1).empty());
     }
 
     SECTION("contradictory assumptions return non-zero") {
         const TempFile assume_file("T0: AND(I0, I0)\nOUT0: T0\n", ".txt");
-        const CliRunResult res = invoke_cli_config(config, {"--assume", assume_file.path.string()});
+        const CliRunResult res = invoke_cli_dataset(dataset, {"--assume", assume_file.path.string()});
         REQUIRE(res.returncode != 0);
     }
 
     SECTION("missing assume file returns exit code 2") {
-        const CliRunResult res = invoke_cli_config(config, {"--assume", "/tmp/missing-sat-synth-assume-file.txt"});
+        const CliRunResult res = invoke_cli_dataset(dataset, {"--assume", "/tmp/missing-sat-synth-assume-file.txt"});
         REQUIRE(res.returncode == 2);
         REQUIRE(res.stderr_text.contains("Assume file not found"));
     }
 }
 
 TEST_CASE("CLI exports SMT2, DIMACS, and BLIF formats and validates export constraints") {
-    const json config = make_xor_config(1);
+    const json dataset = make_xor_dataset(1);
 
     SECTION("--make-smt2 outputs SMT-LIB2") {
-        const CliRunResult res = invoke_cli_config(config, {"--make-smt2", "--batch-size", "2", "--no-shuffle"});
+        const CliRunResult res = invoke_cli_dataset(dataset, {"--make-smt2", "--batch-size", "2", "--no-shuffle"});
         REQUIRE(res.returncode == 0);
         REQUIRE(res.stdout_text.contains("OP_0"));
         REQUIRE(res.stdout_text.contains("OUT_0_idx"));
@@ -253,33 +253,33 @@ TEST_CASE("CLI exports SMT2, DIMACS, and BLIF formats and validates export const
 
     SECTION("--make-smt2 accepts assumptions") {
         const TempFile assume_file("T0: XOR(I0, I1)\nOUT0: T0\n", ".txt");
-        const CliRunResult res = invoke_cli_config(config, {"--make-smt2", "--assume", assume_file.path.string()});
+        const CliRunResult res = invoke_cli_dataset(dataset, {"--make-smt2", "--assume", assume_file.path.string()});
         REQUIRE(res.returncode == 0);
         REQUIRE(res.stdout_text.contains("OP_0"));
         REQUIRE(res.stdout_text.contains("OUT_0_idx"));
     }
 
     SECTION("--cegis with --make-smt2 or --make-dimacs is rejected") {
-        const CliRunResult smt2_res = invoke_cli_config(config, {"--cegis", "--make-smt2"});
+        const CliRunResult smt2_res = invoke_cli_dataset(dataset, {"--cegis", "--make-smt2"});
         REQUIRE(smt2_res.returncode == 2);
         REQUIRE(smt2_res.stderr_text.find("--cegis cannot be combined with --make-smt2 or --make-dimacs") !=
                 std::string::npos);
 
-        const CliRunResult dimacs_res = invoke_cli_config(config, {"--cegis", "--make-dimacs"});
+        const CliRunResult dimacs_res = invoke_cli_dataset(dataset, {"--cegis", "--make-dimacs"});
         REQUIRE(dimacs_res.returncode == 2);
         REQUIRE(dimacs_res.stderr_text.find("--cegis cannot be combined with --make-smt2 or --make-dimacs") !=
                 std::string::npos);
     }
 
     SECTION("--make-dimacs outputs CNF") {
-        const CliRunResult res = invoke_cli_config(config, {"--make-dimacs", "--batch-size", "2", "--no-shuffle"});
+        const CliRunResult res = invoke_cli_dataset(dataset, {"--make-dimacs", "--batch-size", "2", "--no-shuffle"});
         REQUIRE(res.returncode == 0);
         REQUIRE(res.stdout_text.contains("p cnf "));
         REQUIRE_FALSE(res.stdout_text.contains("T0:"));
     }
 
     SECTION("--make-blif outputs truth table and rejects don't-care outputs") {
-        const CliRunResult res = invoke_cli_config(config, {"--make-blif"});
+        const CliRunResult res = invoke_cli_dataset(dataset, {"--make-blif"});
         REQUIRE(res.returncode == 0);
         REQUIRE(res.stdout_text.contains(".model dataset\n"));
         REQUIRE(res.stdout_text.contains(".inputs I0 I1"));
@@ -288,20 +288,20 @@ TEST_CASE("CLI exports SMT2, DIMACS, and BLIF formats and validates export const
         REQUIRE(res.stdout_text.contains("10 1"));
         REQUIRE_FALSE(res.stdout_text.contains("T0:"));
 
-        const json dc_config = {
+        const json dc_dataset = {
             {"num_inputs", 1},
             {"num_outputs", 1},
             {"instructions", 0},
             {"examples", {{{"inputs", {false}}, {"outputs", {nullptr}}}}},
         };
-        const CliRunResult dc_res = invoke_cli_config(dc_config, {"--make-blif"});
+        const CliRunResult dc_res = invoke_cli_dataset(dc_dataset, {"--make-blif"});
         REQUIRE(dc_res.returncode == 2);
         REQUIRE(dc_res.stderr_text.contains("Cannot export BLIF with don't-care outputs"));
     }
 
     SECTION("--output-blif emits solved program") {
         const CliRunResult res =
-            invoke_cli_config(config, {"--output-blif", "--assume", "-"}, "T0: XOR(I0, I1)\nOUT0: T0\n");
+            invoke_cli_dataset(dataset, {"--output-blif", "--assume", "-"}, "T0: XOR(I0, I1)\nOUT0: T0\n");
         REQUIRE(res.returncode == 0);
         REQUIRE(res.stdout_text.contains(".model synth_program"));
         REQUIRE(res.stdout_text.contains(".names I0 I1 T0"));
@@ -313,11 +313,11 @@ TEST_CASE("CLI exports SMT2, DIMACS, and BLIF formats and validates export const
 }
 
 TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics") {
-    const json xor2 = make_xor_config(2);
+    const json xor2 = make_xor_dataset(2);
     const std::vector<Example> xor_examples = examples_from_json(xor2.at("examples"));
 
     SECTION("mask post-processing shortens redundant assumed program") {
-        const CliRunResult res = invoke_cli_config(
+        const CliRunResult res = invoke_cli_dataset(
             xor2, {"--assume", "-", "--post-process", "--no-shuffle"}, "T0: XOR(I0, I1)\nT1: AND(1, T0)\nOUT0: T1\n");
         REQUIRE(res.returncode == 0);
         const Program prog = parse_emitted_program(res.stdout_text, 2, 1);
@@ -326,7 +326,7 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
     }
 
     SECTION("--output-blif uses post-processed program") {
-        const CliRunResult res = invoke_cli_config(xor2, {"--output-blif", "--post-process", "--assume", "-"},
+        const CliRunResult res = invoke_cli_dataset(xor2, {"--output-blif", "--post-process", "--assume", "-"},
                                                    "T0: XOR(I0, I1)\nT1: AND(1, T0)\nOUT0: T1\n");
         REQUIRE(res.returncode == 0);
         REQUIRE(res.stdout_text.contains(".model synth_program"));
@@ -337,7 +337,7 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
     }
 
     SECTION("resynthesis post-processing shortens assumed program and works with --output-blif") {
-        const json resynth_cfg = {
+        const json resynth_dataset = {
             {"num_inputs", 3},
             {"num_outputs", 1},
             {"instructions", 2},
@@ -352,9 +352,9 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
                  {{"inputs", {true, true, true}}, {"outputs", {true}}},
              }},
         };
-        const std::vector<Example> resynth_examples = examples_from_json(resynth_cfg.at("examples"));
-        const CliRunResult res = invoke_cli_config(
-            resynth_cfg,
+        const std::vector<Example> resynth_examples = examples_from_json(resynth_dataset.at("examples"));
+        const CliRunResult res = invoke_cli_dataset(
+            resynth_dataset,
             {"--assume", "-", "--post-process", "--post-process-resynthesis-maxnodes", "2", "--no-shuffle"},
             "T0: AND(I0, I1)\nT1: OR(I2, T0)\nOUT0: T1\n");
         REQUIRE(res.returncode == 0);
@@ -362,8 +362,8 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
         REQUIRE(prog.instrs.size() < 2);
         REQUIRE(verify_program(prog, resynth_examples, 3, 1).empty());
 
-        const CliRunResult blif_res = invoke_cli_config(
-            resynth_cfg,
+        const CliRunResult blif_res = invoke_cli_dataset(
+            resynth_dataset,
             {"--output-blif", "--post-process", "--post-process-resynthesis-maxnodes", "2", "--assume", "-"},
             "T0: AND(I0, I1)\nT1: OR(I2, T0)\nOUT0: T1\n");
         REQUIRE(blif_res.returncode == 0);
@@ -373,7 +373,7 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
     }
 
     SECTION("score phases, replace patience, and random score reproducibility") {
-        const json id_cfg = {
+        const json identity_dataset = {
             {"num_inputs", 1},
             {"num_outputs", 1},
             {"instructions", 1},
@@ -383,8 +383,8 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
                  {{"inputs", {true}}, {"outputs", {true}}},
              }},
         };
-        const CliRunResult phase_res = invoke_cli_config(
-            id_cfg,
+        const CliRunResult phase_res = invoke_cli_dataset(
+            identity_dataset,
             {"--assume", "-", "--post-process", "--post-process-score", "-program-length;program-length",
              "--no-shuffle"},
             "T0: AND(1, I0)\nOUT0: T0\n");
@@ -392,12 +392,12 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
         const Program id_prog = parse_emitted_program(phase_res.stdout_text, 1, 1);
         REQUIRE(id_prog.instrs.empty());
 
-        const CliRunResult rand1 = invoke_cli_config(
+        const CliRunResult rand1 = invoke_cli_dataset(
             xor2,
             {"--assume", "-", "--post-process", "--post-process-score", "random", "--post-process-beam-rounds", "1",
              "--seed", "19", "--no-shuffle"},
             "T0: XOR(I0, I1)\nT1: AND(1, T0)\nOUT0: T1\n");
-        const CliRunResult rand2 = invoke_cli_config(
+        const CliRunResult rand2 = invoke_cli_dataset(
             xor2,
             {"--assume", "-", "--post-process", "--post-process-score", "random", "--post-process-beam-rounds", "1",
              "--seed", "19", "--no-shuffle"},
@@ -435,7 +435,7 @@ TEST_CASE("CLI refuses to export a quantified Dataset too large to unroll") {
         "forall": [{"var": "x", "range": [0, 8]}],
         "inputs": ["bits(x, 3)"], "outputs": ["bit(x == 0)"]
     })json");
-    const CliRunResult res = invoke_cli_config(dataset, {"--dump-dataset", "--max-materialized-examples", "4"});
+    const CliRunResult res = invoke_cli_dataset(dataset, {"--dump-dataset", "--max-materialized-examples", "4"});
     INFO("stderr=" << res.stderr_text);
     REQUIRE(res.returncode != 0);
     REQUIRE(res.stderr_text.contains(
@@ -443,22 +443,22 @@ TEST_CASE("CLI refuses to export a quantified Dataset too large to unroll") {
 }
 
 TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
-    const json xor1 = make_xor_config(1);
+    const json xor1 = make_xor_dataset(1);
 
     SECTION("default, quiet, and verbose logging") {
-        const CliRunResult def_res = invoke_cli_config(xor1, {"--no-shuffle"});
+        const CliRunResult def_res = invoke_cli_dataset(xor1, {"--no-shuffle"});
         REQUIRE(def_res.returncode == 0);
         REQUIRE(def_res.stderr_text.contains("Built program structure for an instruction budget of 1"));
         REQUIRE(def_res.stderr_text.contains("SAT in "));
 
-        const CliRunResult quiet_res = invoke_cli_config(xor1, {"--quiet", "--profile", "--no-shuffle"});
+        const CliRunResult quiet_res = invoke_cli_dataset(xor1, {"--quiet", "--profile", "--no-shuffle"});
         REQUIRE(quiet_res.returncode == 0);
         REQUIRE_FALSE(quiet_res.stderr_text.contains("Built program structure"));
         REQUIRE_FALSE(quiet_res.stderr_text.contains("SAT in "));
         // Scripts read the --profile keys, so they keep their names when the identifiers behind them change.
         REQUIRE(quiet_res.stderr_text.contains("PROFILE dataset_generation_seconds="));
 
-        const CliRunResult verb_res = invoke_cli_config(
+        const CliRunResult verb_res = invoke_cli_dataset(
             xor1, {"-v", "--cegis", "--cegis-initial-size", "1", "--cegis-counterexamples", "1", "--no-shuffle"});
         REQUIRE(verb_res.returncode == 0);
         REQUIRE(verb_res.stderr_text.contains(
@@ -469,7 +469,7 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
     }
 
     SECTION("the verbose log names the kind of Instruction, not gates, for lookup tables") {
-        const CliRunResult res = invoke_cli_config(xor1, {"-v", "--lut3", "--no-shuffle"});
+        const CliRunResult res = invoke_cli_dataset(xor1, {"-v", "--lut3", "--no-shuffle"});
         INFO("stderr: " << res.stderr_text);
         REQUIRE(res.returncode == 0);
         REQUIRE(res.stderr_text.contains(", instructions=lut3"));
@@ -477,8 +477,8 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
     }
 
     SECTION("trace logging and profile counters for post-processing") {
-        const json xor2 = make_xor_config(2);
-        const CliRunResult res = invoke_cli_config(
+        const json xor2 = make_xor_dataset(2);
+        const CliRunResult res = invoke_cli_dataset(
             xor2,
             {"-vv", "--assume", "-", "--post-process", "--post-process-resynthesis-maxnodes", "2", "--profile",
              "--no-shuffle"},
