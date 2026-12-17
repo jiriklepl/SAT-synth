@@ -195,7 +195,7 @@ Human-readable progress logs go to stderr. By default, the solver prints high-le
 
 ```bash
 build/release/sat_synth_cpp --dataset maze --dump-dataset | python3 build_assumptions.py --dataset maze - --output maze.assume
-# --budget is the `budget` value from the header of maze.assume
+# --budget is the `length` value from the header of maze.assume
 build/release/sat_synth_cpp --dataset maze --budget 62 --assume maze.assume --post-process
 ```
 

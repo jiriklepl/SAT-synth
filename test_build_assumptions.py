@@ -55,8 +55,8 @@ def _header(program: str, key: str) -> str | None:
     return next((line.removeprefix(prefix) for line in program.splitlines() if line.startswith(prefix)), None)
 
 
-def _budget(program: str) -> int:
-    return int(_header(program, "budget"))
+def _length(program: str) -> int:
+    return int(_header(program, "length"))
 
 
 def _eval_program_lines(lines: list[str], inputs: list[bool], num_outputs: int) -> list[bool]:
@@ -102,7 +102,7 @@ class ReferenceProgramTests(unittest.TestCase):
             file.write(program)
             file.flush()
             result = _run([
-                _sat_synth_cpp(), *dataset_args, "--budget", str(_budget(program)),
+                _sat_synth_cpp(), *dataset_args, "--budget", str(_length(program)),
                 "--assume", file.name, "--quiet",
             ])
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -112,7 +112,7 @@ class ReferenceProgramTests(unittest.TestCase):
             dump.write(_dump("life-compressed"))
             dump.flush()
             program = self.build("--dataset", "life-compressed", dump.name)
-        self.assertLess(_budget(program), 100)
+        self.assertLess(_length(program), 100)
         self.assert_passes_assume(program, ["--dataset", "life-compressed"])
 
     def test_reads_the_dump_from_stdin(self) -> None:
@@ -156,7 +156,7 @@ class ReferenceProgramTests(unittest.TestCase):
                 dump = _run([_sat_synth_cpp(), "--dataset", dataset_file.name, "--dump-dataset", "--quiet"]).stdout
                 program = self.build("--dataset", name, "--states", "3", "-", stdin=dump)
                 # An exact DNF of these 19683 Examples would be far longer.
-                self.assertLessEqual(_budget(program), 100)
+                self.assertLessEqual(_length(program), 100)
                 self.assert_passes_assume(program, ["--dataset", dataset_file.name])
 
     def test_states_below_the_minimum_of_the_dataset_are_refused(self) -> None:
@@ -209,7 +209,7 @@ class ReferenceProgramTests(unittest.TestCase):
 
     def test_strategy_dnf_passes_assume(self) -> None:
         program = self.build("--dataset", "life-compressed", "--strategy", "dnf", "-", stdin=_dump("life-compressed"))
-        self.assertGreater(_budget(program), 28)
+        self.assertGreater(_length(program), 28)
         self.assert_passes_assume(program, ["--dataset", "life-compressed"])
 
     def test_help_says_that_the_output_is_a_reference_program(self) -> None:
@@ -230,15 +230,16 @@ class ReferenceProgramTests(unittest.TestCase):
         self.assertEqual(_header(program, "strategy"), "gates")
         self.assertEqual(self.build("--dataset", "traffic", "--strategy", "gates", "-", stdin=dump), program)
 
-    def test_the_budget_header_is_the_length_of_the_program(self) -> None:
+    def test_the_length_header_is_the_length_of_the_program(self) -> None:
         program = self.build("--dataset", "traffic", "-", stdin=_dump("traffic"))
         length = sum(1 for line in program.splitlines() if line.startswith("T"))
-        self.assertEqual(_budget(program), length)
-        self.assertIsNone(_header(program, "required-instructions"))
+        self.assertEqual(_length(program), length)
+        for old_key in ("budget", "required-instructions"):
+            self.assertIsNone(_header(program, old_key))
 
     def test_the_run_with_line_gives_the_budget_only_where_it_differs_from_the_given_one(self) -> None:
         dump = _dump("traffic")
-        length = _budget(self.build("--dataset", "traffic", "-", stdin=dump))
+        length = _length(self.build("--dataset", "traffic", "-", stdin=dump))
         same = self.build("--dataset", "traffic", "--budget", str(length), "-", stdin=dump)
         self.assertEqual(_header(same, "run with"), "--assume <this-file>")
         other = self.build("--dataset", "traffic", "--budget", str(length + 1), "-", stdin=dump)

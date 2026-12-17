@@ -875,7 +875,7 @@ def main() -> None:
     ]
     if program.fallback is not None:
         output_lines.append(f"# fallback: exact DNF, as {program.fallback}")
-    output_lines.append(f"# budget: {length}")
+    output_lines.append(f"# length: {length}")
     budget_flag = f"--budget {length} " if instruction_budget != length else ""
     hand_written_used = args.strategy == "gates" and program.fallback is None
     if hand_written_used and args.states is not None and args.states != _default_state_count(args.dataset):
