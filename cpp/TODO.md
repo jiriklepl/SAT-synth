@@ -5,7 +5,7 @@
 ### Solver & Post-Processing Enhancements
 - [ ] Support non-bitvector quantified theories (unbounded integers, arrays) if required by future domains.
 - [ ] A portfolio driver for post-processing. With the default options `--seed` does not change the result on
-      any benchmark circuit, so diversity has to be asked for: `--post-process-score program-length,random` breaks
+      any benchmark Program, so diversity has to be asked for: `--post-process-score program-length,random` breaks
       ties by seed and reaches different local optima. Run several seeds in one process, share the resynthesis
       cache between them and keep the smallest program.
 - [ ] Decide tight resynthesis windows without the solver. A single-output window whose gate budget equals its
@@ -17,7 +17,7 @@
       reads, so an instruction that is read twice is never rewritten together with its readers. Such windows have
       several outputs; reproduce them exactly first, then give them compatible observability don't-cares.
 - [ ] Lookup tables (`--lut3`): the result depends on which model the solver returns for a window, more than
-      it does for gates (the same circuit ends between 12 and 14 tables). The portfolio driver above is the
+      it does for gates (the same Program ends between 12 and 14 tables). The portfolio driver above is the
       first remedy; a `resynthesis` that prefers the windows whose replacement frees the most instructions is
       another.
 - [ ] Lookup tables: windows of four tables take 95% of the run time. Try deciding the smaller program lengths

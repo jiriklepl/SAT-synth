@@ -20,12 +20,12 @@ from build_assumptions import build_assumption_lines, read_dump
 _ROOT = Path(__file__).resolve().parent
 _SCRIPT = _ROOT / "build_assumptions.py"
 
-# Too large for --dump-dataset; their gate networks are built without a dump.
+# Too large for --dump-dataset; their hand-written Programs are built without a dump.
 _NOT_MATERIALIZED = {"excitable", "cyclic"}
 
-# The builder silently falls back to an exact DNF, which is several times larger, when its gate network for a Dataset
-# does not match the Examples. These limits make that fallback fail the test.
-_CIRCUIT_SIZE_LIMITS = {"fluid": 10, "critters": 19, "traffic": 18}
+# The builder silently falls back to an exact DNF, which is several times longer, when its hand-written Program for a
+# Dataset does not match the Examples. These limits make that fallback fail the test.
+_LENGTH_LIMITS = {"fluid": 10, "critters": 19, "traffic": 18}
 
 
 @functools.cache
@@ -120,7 +120,7 @@ class ReferenceProgramTests(unittest.TestCase):
         program = self.build("--dataset", "traffic", "-", stdin=_dump("traffic"))
         self.assert_passes_assume(program, ["--dataset", "traffic"])
 
-    def test_cellular_automaton_gate_networks_pass_assume(self) -> None:
+    def test_hand_written_cellular_automaton_programs_pass_assume(self) -> None:
         for name in [
             "gol",
             "life",
@@ -146,10 +146,10 @@ class ReferenceProgramTests(unittest.TestCase):
                     program = self.build("--dataset", name)
                 else:
                     program = self.build("--dataset", name, "-", stdin=_dump(name))
-                self.assertLessEqual(_required_instructions(program), _CIRCUIT_SIZE_LIMITS.get(name, 2000))
+                self.assertLessEqual(_required_instructions(program), _LENGTH_LIMITS.get(name, 2000))
                 self.assert_passes_assume(program, ["--dataset", name])
 
-    def test_states_sets_the_state_count_of_the_gate_network(self) -> None:
+    def test_states_sets_the_state_count_of_the_hand_written_program(self) -> None:
         for name in ["excitable", "cyclic"]:
             with self.subTest(name=name), tempfile.NamedTemporaryFile("w", suffix=".json") as config:
                 json.dump({"type": name, name: {"states": 3}}, config)
@@ -160,7 +160,7 @@ class ReferenceProgramTests(unittest.TestCase):
                 self.assertLessEqual(_required_instructions(program), 100)
                 self.assert_passes_assume(program, ["--config", config.name])
 
-    def test_a_dataset_without_a_gate_network_gets_a_dnf(self) -> None:
+    def test_a_dataset_without_a_hand_written_program_gets_a_dnf(self) -> None:
         program = self.build("--dataset", "adder", "-", stdin=_dump("adder"))
         self.assert_passes_assume(program, ["--dataset", "adder"])
 
@@ -168,6 +168,11 @@ class ReferenceProgramTests(unittest.TestCase):
         program = self.build("--dataset", "life-compressed", "--strategy", "dnf", "-", stdin=_dump("life-compressed"))
         self.assertGreater(_required_instructions(program), 28)
         self.assert_passes_assume(program, ["--dataset", "life-compressed"])
+
+    def test_help_calls_the_circuit_strategy_a_hand_written_program(self) -> None:
+        usage = " ".join(self.build("--help").split())
+        self.assertIn("--strategy {circuit,dnf} Use the hand-written Program of --dataset", usage)
+        self.assertNotIn("gate network", usage)
 
     def test_a_program_longer_than_the_limit_is_refused_with_its_length(self) -> None:
         result = _run([sys.executable, _SCRIPT, "--dataset", "adder", "--max-generated-instructions", "1", "-"],
@@ -182,7 +187,7 @@ class ReferenceProgramTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("error:", result.stderr)
 
-    def test_every_dataset_is_dumped_or_has_a_gate_network_that_needs_no_dump(self) -> None:
+    def test_every_dataset_is_dumped_or_has_a_hand_written_program_that_needs_no_dump(self) -> None:
         names = _run([_sat_synth_cpp(), "--list-datasets"]).stdout.split()
         self.assertIn("life", names)
         for name in names:
@@ -205,18 +210,18 @@ class BuildAssumptionLinesTests(unittest.TestCase):
         for ex in examples:
             self.assertEqual(_eval_assumption_lines(lines, ex["inputs"], 1), ex["outputs"])
 
-    def test_falls_back_to_dnf_when_the_gate_network_gets_an_example_wrong(self) -> None:
+    def test_falls_back_to_dnf_when_the_hand_written_program_gets_an_example_wrong(self) -> None:
         dataset = read_dump(io.StringIO(_dump("life-compressed")))
         flipped = [dict(ex) for ex in dataset.examples]
         flipped[0] = {"inputs": flipped[0]["inputs"], "outputs": [not flipped[0]["outputs"][0]]}
-        _, network_length = build_assumption_lines(
+        _, hand_written_length = build_assumption_lines(
             dataset.examples, dataset.num_inputs, dataset.num_outputs, dataset_name="life-compressed"
         )
         lines, length = build_assumption_lines(
             flipped, dataset.num_inputs, dataset.num_outputs, dataset_name="life-compressed"
         )
 
-        self.assertGreater(length, network_length)
+        self.assertGreater(length, hand_written_length)
         for ex in flipped:
             self.assertEqual(_eval_assumption_lines(lines, ex["inputs"], 1), ex["outputs"])
 
@@ -241,7 +246,7 @@ def _outputs_by_input(name: str) -> dict[tuple[bool, ...], list[bool | None]]:
 
 
 class InputLayoutTests(unittest.TestCase):
-    """The gate networks read the Inputs in the layout that these Examples pin down."""
+    """The hand-written Programs read the Inputs in the layout that these Examples pin down."""
 
     def test_life_raw_birth_rule(self) -> None:
         by_input = _outputs_by_input("life")

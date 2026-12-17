@@ -5,9 +5,9 @@
     build_assumptions.py --dataset cyclic > cyclic.assume
 
 The Examples come from `sat_synth_cpp --dump-dataset`, read from a file or from stdin (`-`). The program is the
-hand-written gate network of the cellular automaton dataset named by --dataset if that computes every Example, and an
-exact DNF otherwise. `excitable` and `cyclic` are not Materialized, so --dump-dataset refuses them: their gate networks
-are built from the input layout alone, and only `sat_synth_cpp --assume` checks them.
+hand-written Program of the cellular automaton dataset named by --dataset if that computes every Example, and an exact
+DNF otherwise. `excitable` and `cyclic` are not Materialized, so --dump-dataset refuses them: their hand-written
+Programs are built from the input layout alone, and only `sat_synth_cpp --assume` checks them.
 """
 
 from __future__ import annotations
@@ -26,10 +26,10 @@ from typing import Any, NamedTuple, TextIO
 IOList = list[bool | None]
 Example = dict[str, IOList]
 
-# The Datasets whose gate network depends on the number of states per cell, `<name>.states` in their JSON.
+# The Datasets whose hand-written Program depends on the number of states per cell, `<name>.states` in their JSON.
 _STATE_COUNT_DATASETS = {"excitable", "excitable-compressed", "cyclic", "cyclic-compressed"}
 
-# The Datasets too large for --dump-dataset, whose gate networks are built without their Examples.
+# The Datasets too large for --dump-dataset, whose hand-written Programs are built without their Examples.
 NOT_MATERIALIZED = {"excitable", "cyclic"}
 
 
@@ -472,7 +472,7 @@ def _traffic_outputs(
     ]
 
 
-class _GateNetwork(NamedTuple):
+class _HandWrittenProgram(NamedTuple):
     num_inputs: int
     num_outputs: int
     lines: list[str]
@@ -504,8 +504,8 @@ def _state_count(dataset_name: str, states: int | None) -> int:
     return int(_load_dataset_json(dataset_name)["defaults"][dataset_name]["states"])
 
 
-def _gate_network(dataset_name: str, states: int | None = None) -> _GateNetwork | None:
-    """The gate network of a cellular automaton dataset, or None if it has none.
+def _hand_written_program(dataset_name: str, states: int | None = None) -> _HandWrittenProgram | None:
+    """The hand-written Program of a cellular automaton dataset, or None if it has none.
 
     `states` is the number of states per cell of a Dataset in _STATE_COUNT_DATASETS (default: the Dataset's)."""
     if dataset_name == "gol":
@@ -591,7 +591,7 @@ def _gate_network(dataset_name: str, states: int | None = None) -> _GateNetwork 
             _input_bits(builder, 3, 2),
             _input_bits(builder, 5, 2),
         )
-    return _GateNetwork(*shape, *builder.program_lines(outputs))
+    return _HandWrittenProgram(*shape, *builder.program_lines(outputs))
 
 
 _GATE_OPERATORS = {"AND": operator.and_, "OR": operator.or_, "XOR": operator.xor}
@@ -659,19 +659,19 @@ def build_assumption_lines(
 ) -> tuple[list[str], int]:
     """A Reference program for the Examples, as `--assume` lines, and its Length.
 
-    With the circuit strategy, the program is the gate network of `dataset_name` if that computes every Example, with
-    `states` states per cell where the Dataset has a state count. Otherwise it is an exact DNF."""
+    With the circuit strategy, the program is the hand-written Program of `dataset_name` if that computes every
+    Example, with `states` states per cell where the Dataset has a state count. Otherwise it is an exact DNF."""
     if strategy not in {"circuit", "dnf"}:
         raise ValueError(f"Unknown assumption strategy: {strategy}")
     by_input = _check_examples(examples, num_inputs, num_outputs)
     if strategy == "circuit" and dataset_name is not None:
-        network = _gate_network(dataset_name, states)
+        hand_written = _hand_written_program(dataset_name, states)
         if (
-            network is not None
-            and (network.num_inputs, network.num_outputs) == (num_inputs, num_outputs)
-            and _computes(network.lines, by_input)
+            hand_written is not None
+            and (hand_written.num_inputs, hand_written.num_outputs) == (num_inputs, num_outputs)
+            and _computes(hand_written.lines, by_input)
         ):
-            return network.lines, network.length
+            return hand_written.lines, hand_written.length
 
     builder = ProgramBuilder(num_inputs)
     minterm_cache: dict[tuple[bool, ...], Source] = {}
@@ -711,7 +711,7 @@ def main() -> None:
         "--dataset",
         choices=available_dataset_names(),
         default=None,
-        help="Dataset the dump comes from, which selects its gate network; without it, the program is an exact DNF",
+        help="Dataset the dump comes from, which selects its hand-written Program; without it, the program is an exact DNF",
     )
     parser.add_argument(
         "--states",
@@ -720,7 +720,7 @@ def main() -> None:
         help="States per cell of excitable, cyclic and their compressed variants (default: the Dataset's)",
     )
     parser.add_argument("--instructions", type=int, default=None, help="Instruction budget to report in the header")
-    parser.add_argument("--strategy", choices=["circuit", "dnf"], default="circuit", help="Use the gate network of --dataset when it computes every Example, otherwise fall back to exact DNF")
+    parser.add_argument("--strategy", choices=["circuit", "dnf"], default="circuit", help="Use the hand-written Program of --dataset when it computes every Example, otherwise fall back to exact DNF")
     parser.add_argument("--output", type=str, default=None, help="Write assumptions to this file instead of stdout")
     parser.add_argument("--max-generated-instructions", type=int, default=20000, help="Abort if the Length of the Reference program exceeds this")
     args = parser.parse_args()
@@ -732,10 +732,10 @@ def main() -> None:
             parser.error("give the JSON of sat_synth_cpp --dump-dataset, or - to read it from stdin")
         if args.strategy == "dnf":
             parser.error(f"{args.dataset} is not Materialized, so there are no Examples to build a DNF from")
-        network = _gate_network(args.dataset, args.states)
-        assert network is not None
-        lines, length = network.lines, network.length
-        num_inputs, num_outputs = network.num_inputs, network.num_outputs
+        hand_written = _hand_written_program(args.dataset, args.states)
+        assert hand_written is not None
+        lines, length = hand_written.lines, hand_written.length
+        num_inputs, num_outputs = hand_written.num_inputs, hand_written.num_outputs
         instruction_budget = int(_load_dataset_json(args.dataset)["instructions"])
         examples = "not checked, as the Dataset is not Materialized; sat_synth_cpp --assume checks them"
     else:

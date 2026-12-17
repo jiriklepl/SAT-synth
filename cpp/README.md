@@ -92,7 +92,7 @@ A Dataset JSON file either lists explicit `examples` or gives a Quantified speci
 - **`params`** *(object, optional)*: Parameter bindings `{"<name>": {"path": "<dotted.path>" | ["<path1>", ...], "default": <int|bool>}}` resolved against the Dataset JSON that selects this Dataset: the `--config` file, or the defaults for `--dataset`.
 - **`constraints`** *(array, optional)*: Static validation rules `{"check": "<expr>", "error": "<message>"}` evaluated before building the dataset.
 - **`let`** *(object, optional)*: Static scalar constants evaluated in dependency order before quantification.
-- **`num_inputs`** / **`num_outputs`** *(integer or expression string)*: Declared circuit input and output bit widths.
+- **`num_inputs`** / **`num_outputs`** *(integer or expression string)*: The numbers of Inputs and Outputs.
 - **`instructions`** *(integer or expression string, optional)*: The default Instruction budget (`16` if absent).
 - **`forall`** *(array of domains)*: Quantified variables spanning the input domain:
   - `{"var": "x", "range": ["<start_expr>", "<end_expr>"]}`: Scalar integer in `[start, end - 1]`.
@@ -100,7 +100,7 @@ A Dataset JSON file either lists explicit `examples` or gives a Quantified speci
   - `{"var": "x", "tuple": {"size": "<size_expr>", "range": ["<start_expr>", "<end_expr>"]}}`: Tuple of `size` integers each in `[start, end - 1]`.
 - **`let_row`** *(object, optional)*: Per-assignment intermediate scalar bindings `{"<name>": "<expr>"}` evaluated in dependency order for each assignment of the `forall` variables.
 - **`where`** *(expression string, optional)*: Boolean domain filter predicate. Only assignments where `where` evaluates to non-zero are included.
-- **`inputs`** / **`outputs`** *(array of expression strings)*: Bit-emitting expressions defining the circuit inputs and expected outputs (`null` denotes a don't-care output bit).
+- **`inputs`** / **`outputs`** *(array of expression strings)*: Bit-emitting expressions defining the Inputs and the expected Outputs of each Example (`null` denotes a Don't-care).
 
 ### Supported Expressions & Built-in Functions
 
@@ -292,7 +292,7 @@ To shorten a known circuit into lookup tables, start from the circuit of gates:
 build/release/sat_synth_cpp --dataset gol --instructions 28 --assume gol.assume --post-process --lut3
 ```
 
-This turns the 28 gates of Life over neighbor counts into 6 lookup tables in a quarter of a minute; the search among gates ends with 14 gates, which fit into 7 to 9 tables. The benchmark circuits of 24 to 73 gates take up to a minute and a half. `--post-process-resynthesis-maxnodes 3` is twenty times faster and ends one table above in about half of the cases (with 7 for Life). The result depends on the path of the search more than it does for gates, so several seeds with `--post-process-score program-length,random` pay off: on those circuits, the best of four such runs is another table shorter in five cases of eleven, though each of them runs several times longer.
+This turns the 28 gates of Life over neighbor counts into 6 lookup tables in a quarter of a minute; the search among gates ends with 14 gates, which fit into 7 to 9 tables. The benchmark Programs of 24 to 73 gates take up to a minute and a half. `--post-process-resynthesis-maxnodes 3` is twenty times faster and ends one table above in about half of the cases (with 7 for Life). The result depends on the path of the search more than it does for gates, so several seeds with `--post-process-score program-length,random` pay off: on those Programs, the best of four such runs is another table shorter in five cases of eleven, though each of them runs several times longer.
 
 Synthesis from scratch is slow beyond a handful of lookup tables (five minutes for a Life of seven), so post-processing a circuit is the way to larger programs.
 

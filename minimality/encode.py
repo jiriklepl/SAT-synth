@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CNF for "is there a MINIMUM-SIZE circuit of exactly m instructions for this dataset?"
+"""CNF for "is there a Program of MINIMUM Length, with exactly m instructions, for this dataset?"
 
 Reads the JSON of `sat_synth_cpp --dump-dataset` (single output) and writes DIMACS plus a variable map.
 Examples whose Output is a Don't-care constrain nothing and are dropped; "Examples" below are the others.
@@ -15,8 +15,8 @@ Gates (default): AND / OR / XOR over two distinct sources.
 
 --lut3: a lookup table over three distinct sources j < k < l (never the constant), 8 table bits.
 
-Every constraint beyond the plain semantics holds in some minimum-size circuit, so UNSAT for m = 1..M (and the
-target being no input or constant) means that no circuit with at most M instructions exists.  They are switched
+Every constraint beyond the plain semantics holds in some Program of minimum Length, so UNSAT for m = 1..M (and
+the target being no input or constant) means that no Program of Length at most M exists.  They are switched
 on by --sym (comma separated, default all):
   used      every instruction but the last is read by a later one
   order     consecutive instructions ascend strictly in (larger operand, smaller operand, operator)
@@ -392,7 +392,7 @@ def add_dataset_arguments(ap):
     ap.add_argument("dataset", help="JSON of sat_synth_cpp --dump-dataset")
     ap.add_argument("--fix", action="append", default=[], help="INPUT=VALUE, e.g. 6=0: restrict and drop an input")
     ap.add_argument("--lut3", action="store_true", help="three-input lookup tables in place of two-input gates")
-    ap.add_argument("--sym", default=",".join(DEFAULT_SYM), help="minimum-circuit constraints, or none")
+    ap.add_argument("--sym", default=",".join(DEFAULT_SYM), help="minimum-length constraints, or none")
     ap.add_argument("--rows", type=int, default=0,
                     help="keep only this many Examples, sampled with --seed.  A Program correct on all Examples is "
                          "correct on the sample, so UNSAT on the sample (for every m up to M) carries over")
@@ -410,7 +410,7 @@ def examples_from_arguments(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     add_dataset_arguments(ap)
-    ap.add_argument("-m", type=int, required=True, help="number of instructions")
+    ap.add_argument("-m", type=int, required=True, help="Length")
     ap.add_argument("-o", required=True, help="output .cnf (the variable map goes to <output>.map.json)")
     args = ap.parse_args()
 

@@ -18,7 +18,7 @@
 "Proven" here means that a SAT solver answered UNSAT for every smaller size. There is no proof object, so the claim rests on three things:
 
 1. **The encoder writes the problem it claims to write.** It finds the same minimum as `sat_synth_cpp` without symmetry breaking on 40 random four-input partial functions with gates (minima of 1 to 7 gates) and 40 with tables (1 to 3 tables, so a light test), it reproduces the known minima of `gol2`, and every model it produces is decoded and checked on the Examples.
-2. **The arguments on this page hold**: each extra constraint is satisfied by some minimum-size circuit, and the restriction lemma is correct. The lemma also held on all 37 of those random functions to which it applies.
+2. **The arguments on this page hold**: each extra constraint is satisfied by some Program of minimum Length, and the restriction lemma is correct. The lemma also held on all 37 of those random functions to which it applies.
 3. **The solver is right when it says UNSAT.** The LUT3 refutation was run with two unrelated solvers (the SAT core of z3 4.13.3 and CryptoMiniSat 5.11) and they agree on all 39 instances. The gate refutations were run with z3 only.
 
 ## What is open
@@ -29,15 +29,15 @@ Showing that 14 gates are minimal for `gol` needs a refutation of 12 gates for `
 
 ### Encoding
 
-`encode.py` writes one CNF per size `m`: "is there a minimum-size circuit of exactly `m` instructions that is correct on all Examples?" Examples whose Output is a Don't-care constrain nothing and are dropped first. Each instruction has a one-hot choice of its operand pair (or triple), two operator bits (or eight table bits), and one value variable per Example. The output is the last instruction.
+`encode.py` writes one CNF per Length `m`: "is there a Program of minimum Length, with exactly `m` instructions, that is correct on all Examples?" Examples whose Output is a Don't-care constrain nothing and are dropped first. Each instruction has a one-hot choice of its operand pair (or triple), two operator bits (or eight table bits), and one value variable per Example. The output is the last instruction.
 
-A circuit of fewer than `m` instructions does not satisfy the CNF for `m`, so a lower bound of `M + 1` needs UNSAT for every size `1..M`, plus the check (done by the encoder) that the target is not a constant or an input.
+A Program of fewer than `m` instructions does not satisfy the CNF for `m`, so a Lower bound of `M + 1` needs UNSAT for every Length `1..M`, plus the check (done by the encoder) that the target is not a constant or an input.
 
-### Minimum-circuit constraints
+### Minimum-length constraints
 
-The search is cut down with constraints that some minimum-size circuit always satisfies. The first group holds in *every* minimum-size circuit, because a circuit that violates one can be made smaller:
+The search is cut down with constraints that some Program of minimum Length always satisfies. The first group holds in *every* Program of minimum Length, because a Program that violates one can be made shorter:
 
-| `--sym` name | Constraint | A violating circuit shrinks because |
+| `--sym` name | Constraint | A violating Program shrinks because |
 |---|---|---|
 | `used` | every instruction but the last is read by a later one | an unread instruction can be deleted |
 | `inputs` | every input the target depends on is read | (it cannot be correct otherwise) |
@@ -46,12 +46,12 @@ The search is cut down with constraints that some minimum-size circuit always sa
 | `distinct` | an instruction other than the last differs on some Example from 0, 1, every input and the target (tables: and from their complements) | its readers can read the equal source instead; if it equals the target, the rest can be dropped |
 | `distinct2` | two instructions other than the last differ on some Example (tables: and are not complements) | the readers of the later one can read the earlier one |
 
-Operands of one instruction are always distinct sources: `AND(s, s)` and `OR(s, s)` equal `s`, and `XOR(s, s)` is the constant 0, which no minimum circuit needs unless the target itself is 0.
+Operands of one instruction are always distinct sources: `AND(s, s)` and `OR(s, s)` equal `s`, and `XOR(s, s)` is the constant 0, which no Program of minimum Length needs unless the target itself is 0.
 
-The second group picks one representative among equivalent minimum circuits:
+The second group picks one representative among equivalent Programs of minimum Length:
 
 - **`normal`** (tables): every table but the last maps `(0, 0, 0)` to 0, and every table depends on its largest operand unless its operands are the first three inputs. A table can be complemented if its readers' tables are adjusted, which is free. A table that depends on fewer than two sources is redundant. One that depends on two sources is padded with an input below the larger one; only the pair of the first two inputs has no such input, and is padded with the third.
-- **`order`**: consecutive instructions ascend strictly in (largest operand, …, smallest operand, operator or table). Such an order exists for every circuit that satisfies the first group. Build it greedily: among the instructions whose operands are already placed, place one with the smallest key. An instruction that becomes ready only after the previous one was placed reads it, so its largest operand, and hence its key, is larger; one that was ready before was not chosen, so its key is not smaller. Equal keys would be the same instruction twice, which `distinct2` excludes. The output is read by no instruction and every instruction feeds it, so it comes last in any order.
+- **`order`**: consecutive instructions ascend strictly in (largest operand, …, smallest operand, operator or table). Such an order exists for every Program that satisfies the first group. Build it greedily: among the instructions whose operands are already placed, place one with the smallest key. An instruction that becomes ready only after the previous one was placed reads it, so its largest operand, and hence its key, is larger; one that was ready before was not chosen, so its key is not smaller. Equal keys would be the same instruction twice, which `distinct2` excludes. The output is read by no instruction and every instruction feeds it, so it comes last in any order.
 
 The normal form does not depend on the order (padding uses inputs only), so the two can be imposed together.
 
@@ -59,13 +59,13 @@ The normal form does not depend on the order (padding uses inputs only), so the 
 
 ### Restriction lemma (gates)
 
-**Lemma.** Let a circuit with `s` gates compute the partial function `f`, and let `r` of its gates read the input `x`. Let `f0` be `f` on the Examples with `x = 0`. Then `f0` has a circuit with at most `s - r` gates, or `f0` is 0 on all its Examples.
+**Lemma.** Let a Program of `s` gates compute the partial function `f`, and let `r` of its gates read the input `x`. Let `f0` be `f` on the Examples with `x = 0`. Then `f0` has a Program of at most `s - r` gates, or `f0` is 0 on all its Examples.
 
-*Proof.* Go through the gates in order and give each a replacement that agrees with it on all Examples with `x = 0`: either the constant 0, or a source of the new circuit (the constant 1, an input other than `x`, or a gate that is kept). The input `x` is replaced by 0. For a gate whose operands have the replacements `a` and `b`: if one is 0, an AND is replaced by 0, and an OR or XOR by the other replacement; if `a` and `b` are the same source, an AND or OR is replaced by `a` and an XOR by 0; otherwise the gate is kept, reading `a` and `b`. A gate that reads `x` is never kept. The replacement of the output is 0, a source without gates, or a kept gate, whose circuit consists of kept gates only. ∎
+*Proof.* Go through the gates in order and give each a replacement that agrees with it on all Examples with `x = 0`: either the constant 0, or a source of the new Program (the constant 1, an input other than `x`, or a gate that is kept). The input `x` is replaced by 0. For a gate whose operands have the replacements `a` and `b`: if one is 0, an AND is replaced by 0, and an OR or XOR by the other replacement; if `a` and `b` are the same source, an AND or OR is replaced by `a` and an XOR by 0; otherwise the gate is kept, reading `a` and `b`. A gate that reads `x` is never kept. The replacement of the output is 0, a source without gates, or a kept gate, so the new Program consists of kept gates only. ∎
 
-**Corollary.** If `f` depends on `x` and `f0` is not 0 on all its Examples, then `C(f) ≥ C(f0) + 1`, since some gate must read `x`.
+**Corollary.** Write `C(f)` for the least number of gates of a Program for `f`, its circuit complexity (the literature calls a Program a circuit). If `f` depends on `x` and `f0` is not 0 on all its Examples, then `C(f) ≥ C(f0) + 1`, since some gate must read `x`.
 
-For `gol` and `x = alive`, `f0` is `[sum = 3]` on 48 Examples, so `C(gol) ≥ C([sum = 3]) + 1`. The known circuits meet this bound exactly: in [`results/gol-gates-14.txt`](results/gol-gates-14.txt) only `T10: OR(I6, T5)` reads `alive`, and replacing `T10` by `T5` gives the 13-gate circuit for `[sum = 3]` in [`results/gol-alive0-gates-13.txt`](results/gol-alive0-gates-13.txt). So 14 gates are minimal for `gol` if 13 gates are minimal for `[sum = 3]`.
+For `gol` and `x = alive`, `f0` is `[sum = 3]` on 48 Examples, so `C(gol) ≥ C([sum = 3]) + 1`. The known Programs meet this bound exactly: in [`results/gol-gates-14.txt`](results/gol-gates-14.txt) only `T10: OR(I6, T5)` reads `alive`, and replacing `T10` by `T5` gives the 13-gate Program for `[sum = 3]` in [`results/gol-alive0-gates-13.txt`](results/gol-alive0-gates-13.txt). So 14 gates are minimal for `gol` if 13 gates are minimal for `[sum = 3]`.
 
 The lemma does not hold for `x = 1` (an XOR becomes a NOT, which is a gate), and it has no counterpart for tables.
 
@@ -92,7 +92,7 @@ python3 validate.py ../build/release/sat_synth_cpp
 python3 validate.py ../build/release/sat_synth_cpp --lut3
 ```
 
-`refute.py` exits with 20 if every size is refuted, 10 if it found a circuit (printed in the `--assume` format and checked on the Examples), and 2 if a run ended without a verdict. The header of each file in [`results/`](results/) records how it was made.
+`refute.py` exits with 20 if every Length is refuted, 10 if it found a Program (printed in the `--assume` format and checked on the Examples), and 2 if a run ended without a verdict. The header of each file in [`results/`](results/) records how it was made.
 
 `--solver` takes any command that follows the SAT competition conventions (CNF path as the last argument, exit status 10 or 20, model in `v` lines), so Kissat or CaDiCaL should work unchanged, but only the two front ends here were tried. `z3sat.cpp` and `cmsat.c` exist because the machine these results come from has `libz3` and `libcryptominisat5` installed without their solver binaries. A solver that writes DRAT proofs, checked with `drat-trim`, would turn the UNSAT answers into certificates; z3's own `sat.drat.file` output is not in a form a standard checker reads.
 
@@ -184,6 +184,6 @@ The timings in the first three items are single earlier runs on the unsplit inst
 - **Dropping or adding constraints.** 7 gates for `[sum = 3]`, one z3 run each: all constraints 385 s, without `distinct2` 513 s, without `distinct` and `distinct2` 303 s, without `reapply` 483 s, only `used` and `order` 401 s. With `count`: 6 gates 13 s instead of 38 s, but 7 gates for `gol2` more than 300 s instead of 225 s.
 - **Another solver.** CryptoMiniSat took 737 s on the same 7-gate instance.
 - **Fewer Examples.** 32 of the 48 Examples: 404 s with one sample, satisfiable with another; 24 and 16 Examples were satisfiable.
-- **`gol1` and `gol2`.** Their minima (6 and 8) show that 14 is optimal among circuits that compute exactly the two intermediate signals of that decomposition. They say nothing about other circuits, and [`results/gol-gates-14.txt`](results/gol-gates-14.txt) is one: it never computes the carry of the low bits. `gol2` is `gol` with inputs substituted (left-low = right-low = carry, center-low = 0), which with the lemma gives `C(gol) ≥ 8 + 1`, weaker than the bound above.
-- **Fixing a second input.** `gol` with `alive = 0` and the high bit of `right` fixed to 0 keeps a 12-gate circuit from the 14-gate program, so a refutation of 11 gates for it would have settled 14 for `gol`. Its minimum is 6 gates ([`results/gol-alive0-right1-gates.z3.txt`](results/gol-alive0-right1-gates.z3.txt)), so this route gives only `C(gol) ≥ 6 + 2`.
+- **`gol1` and `gol2`.** Their minima (6 and 8) show that 14 is the least number of gates among Programs that compute exactly the two intermediate signals of that decomposition. They say nothing about other Programs, and [`results/gol-gates-14.txt`](results/gol-gates-14.txt) is one: it never computes the carry of the low bits. `gol2` is `gol` with inputs substituted (left-low = right-low = carry, center-low = 0), which with the lemma gives `C(gol) ≥ 8 + 1`, weaker than the bound above.
+- **Fixing a second input.** `gol` with `alive = 0` and the high bit of `right` fixed to 0 keeps a 12-gate Program from the 14-gate one, so a refutation of 11 gates for it would have settled 14 for `gol`. Its minimum is 6 gates ([`results/gol-alive0-right1-gates.z3.txt`](results/gol-alive0-right1-gates.z3.txt)), so this route gives only `C(gol) ≥ 6 + 2`.
 - **`sat_synth_cpp` itself.** On `gol` with `--do-all --no-shuffle`, it refuted 6 gates in 17 s and 4 LUT3 in 107 s with `--force-ordered --force-useful`, which was the fastest of the four flag combinations at both sizes (without flags: 40 s and 181 s). With both flags it gave no verdict for 5 LUT3 in 10 hours, nor for 8, 9 or 10 gates in 25 minutes each. The 5-LUT3 refutation above took 43 minutes of solver time.

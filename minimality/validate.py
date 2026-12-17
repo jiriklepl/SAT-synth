@@ -3,7 +3,7 @@
 
     validate.py PATH/TO/sat_synth_cpp [--lut3] [--trials N] [--solver ./z3sat]
 
-(1) The minimum size found with encode.py, with all its minimum-circuit constraints, equals the minimum size
+(1) The minimum Length found with encode.py, with all its minimum-length constraints, equals the minimum Length
     found by sat_synth_cpp without any symmetry breaking.
 (2) Gates only: the restriction lemma C(f) >= C(f | x0 = 0) + 1 holds whenever f depends on x0 and f | x0 = 0
     is not constantly 0.
@@ -55,7 +55,7 @@ def minimum_by_encoding(table, lut3, limit, solver, workdir):
         lines = result.stdout.splitlines()
         if "s SATISFIABLE" in lines:
             _, _, bad = decode.decode(cnf, result.stdout)
-            assert bad == 0, "the decoded circuit is wrong"
+            assert bad == 0, "the decoded Program is wrong"
             return m
         assert "s UNSATISFIABLE" in lines, result.stdout
     return None
