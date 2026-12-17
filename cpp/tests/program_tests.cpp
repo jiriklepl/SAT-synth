@@ -78,7 +78,7 @@ TEST_CASE("program BLIF emission matches supported logic gates") {
     const Program program{{Instruction{kOpAnd, 1, 2}, Instruction{kOpXor, 1, 2}, Instruction{kOpOr, 3, 4}}, {5}};
     std::ostringstream emitted;
     emit_program_blif(emitted, program, 2);
-    REQUIRE(emitted.str().find(".model spec\n") == 0);
+    REQUIRE(emitted.str().find(".model synth_program\n") == 0);
     REQUIRE(emitted.str().contains(".names I0 I1 T0\n11 1\n"));
     REQUIRE(emitted.str().contains(".names I0 I1 T1\n10 1\n01 1\n"));
     REQUIRE(emitted.str().contains(".names T0 T1 T2\n10 1\n01 1\n11 1\n"));
@@ -98,7 +98,7 @@ TEST_CASE("spec BLIF export emits truth table and rejects don't-cares") {
     std::ostringstream emitted;
     export_spec_blif(emitted, examples, 2, 1);
     REQUIRE(emitted.str() ==
-            ".model synth_program\n.inputs I0 I1\n.outputs OUT0\n.names I0 I1 OUT0\n01 1\n10 1\n.end\n");
+            ".model spec\n.inputs I0 I1\n.outputs OUT0\n.names I0 I1 OUT0\n01 1\n10 1\n.end\n");
 
     std::vector<Example> dont_care = {make_example({false}, {std::nullopt})};
     REQUIRE_THROWS(export_spec_blif(emitted, dont_care, 1, 1));

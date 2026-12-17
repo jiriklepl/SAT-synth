@@ -281,7 +281,7 @@ TEST_CASE("CLI exports SMT2, DIMACS, and BLIF formats and validates export const
     SECTION("--make-blif outputs truth table and rejects don't-care outputs") {
         const CliRunResult res = invoke_cli_config(config, {"--make-blif"});
         REQUIRE(res.returncode == 0);
-        REQUIRE(res.stdout_text.contains(".model synth_program"));
+        REQUIRE(res.stdout_text.contains(".model spec"));
         REQUIRE(res.stdout_text.contains(".inputs I0 I1"));
         REQUIRE(res.stdout_text.contains(".outputs OUT0"));
         REQUIRE(res.stdout_text.contains("01 1"));
@@ -303,7 +303,7 @@ TEST_CASE("CLI exports SMT2, DIMACS, and BLIF formats and validates export const
         const CliRunResult res =
             invoke_cli_config(config, {"--output-blif", "--assume", "-"}, "T0: XOR(I0, I1)\nOUT0: T0\n");
         REQUIRE(res.returncode == 0);
-        REQUIRE(res.stdout_text.contains(".model spec"));
+        REQUIRE(res.stdout_text.contains(".model synth_program"));
         REQUIRE(res.stdout_text.contains(".names I0 I1 T0"));
         REQUIRE(res.stdout_text.contains("10 1"));
         REQUIRE(res.stdout_text.contains("01 1"));
@@ -329,7 +329,7 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
         const CliRunResult res = invoke_cli_config(xor2, {"--output-blif", "--post-process", "--assume", "-"},
                                                    "T0: XOR(I0, I1)\nT1: AND(1, T0)\nOUT0: T1\n");
         REQUIRE(res.returncode == 0);
-        REQUIRE(res.stdout_text.contains(".model spec"));
+        REQUIRE(res.stdout_text.contains(".model synth_program"));
         REQUIRE(res.stdout_text.contains(".names I0 I1 T0"));
         REQUIRE(res.stdout_text.contains(".names T0 OUT0"));
         REQUIRE_FALSE(res.stdout_text.contains("T1"));
@@ -367,7 +367,7 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
             {"--output-blif", "--post-process", "--post-process-resynthesis-maxnodes", "2", "--assume", "-"},
             "T0: AND(I0, I1)\nT1: OR(I2, T0)\nOUT0: T1\n");
         REQUIRE(blif_res.returncode == 0);
-        REQUIRE(blif_res.stdout_text.contains(".model spec"));
+        REQUIRE(blif_res.stdout_text.contains(".model synth_program"));
         REQUIRE(blif_res.stdout_text.contains(".names T0 OUT0"));
         REQUIRE_FALSE(blif_res.stdout_text.contains("T1"));
     }
