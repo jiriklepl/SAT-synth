@@ -64,29 +64,29 @@ int main(int argc, char **argv) {
             if (!args.contains(required)) throw std::runtime_error(std::string("Missing --") + required);
         }
 
-        const std::string dataset = args["dataset"].as<std::string>();
-        const auto entry = kSupportedDatasets.find(dataset);
+        const std::string dataset_name = args["dataset"].as<std::string>();
+        const auto entry = kSupportedDatasets.find(dataset_name);
         if (entry == kSupportedDatasets.end()) {
-            throw std::runtime_error(std::format("Unsupported cellular automaton dataset: {}", dataset));
+            throw std::runtime_error(std::format("Unsupported cellular automaton dataset: {}", dataset_name));
         }
         const DatasetInfo &info = entry->second;
         const int states = args.contains("states") ? args["states"].as<int>() : info.default_states;
         if (info.minimum_states.has_value() ? states < *info.minimum_states : states != info.default_states) {
-            throw std::runtime_error(std::format("Invalid state count for dataset: {}", dataset));
+            throw std::runtime_error(std::format("Invalid state count for dataset: {}", dataset_name));
         }
 
-        nlohmann::json config = default_dataset_json(dataset);
-        if (info.minimum_states.has_value()) config[dataset]["states"] = states;
-        const Dataset specification = build_dataset_from_json(config);
+        nlohmann::json description = default_dataset_json(dataset_name);
+        if (info.minimum_states.has_value()) description[dataset_name]["states"] = states;
+        const Dataset dataset = build_dataset_from_json(description);
         std::ifstream input(args["program"].as<std::string>());
         if (!input) throw std::runtime_error("Could not open program file");
-        const Program program = parse_program(input, specification.num_inputs, specification.num_outputs);
-        if (!verify_program(program, specification.examples, specification.num_inputs, specification.num_outputs).empty()) {
+        const Program program = parse_program(input, dataset.num_inputs, dataset.num_outputs);
+        if (!verify_program(program, dataset.examples, dataset.num_inputs, dataset.num_outputs).empty()) {
             throw std::runtime_error("Program does not match the dataset examples");
         }
-        if (!specification.fully_materialized) {
-            if (!specification.quantified) throw std::runtime_error("Cannot verify an incomplete dataset");
-            SymbolicVerifier verifier(specification.quantified);
+        if (!dataset.fully_materialized) {
+            if (!dataset.quantified) throw std::runtime_error("Cannot verify an incomplete dataset");
+            SymbolicVerifier verifier(dataset.quantified);
             if (!verifier.find_counterexamples(program).empty()) {
                 throw std::runtime_error("Program does not match the full dataset domain");
             }
@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
 
         std::ofstream output(args["output"].as<std::string>());
         if (!output) throw std::runtime_error("Could not open generated header for writing");
-        emit_program_cpp(output, program, specification.num_inputs, args["name"].as<std::string>(),
+        emit_program_cpp(output, program, dataset.num_inputs, args["name"].as<std::string>(),
                          args.contains("lut3-expressions") ? LutTableStyle::Expression : LutTableStyle::Byte);
         if (!output) throw std::runtime_error("Failed to write generated header");
         return 0;
