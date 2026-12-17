@@ -278,7 +278,7 @@ TEST_CASE("CLI exports SMT2, DIMACS, and BLIF formats and validates export const
         REQUIRE_FALSE(res.stdout_text.contains("T0:"));
     }
 
-    SECTION("--make-blif outputs truth table and rejects don't-care outputs") {
+    SECTION("--make-blif outputs the dataset's examples and rejects don't-care outputs") {
         const CliRunResult res = invoke_cli_dataset(dataset, {"--make-blif"});
         REQUIRE(res.returncode == 0);
         REQUIRE(res.stdout_text.contains(".model dataset\n"));

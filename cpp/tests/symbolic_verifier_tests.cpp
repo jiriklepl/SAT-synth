@@ -75,7 +75,7 @@ TEST_CASE("small quantified domains stay materialized") {
     REQUIRE(dataset.domain_size == 512);
 }
 
-TEST_CASE("seeded basis is deterministic and consists of valid rows") {
+TEST_CASE("seeded basis is deterministic and consists of valid examples") {
     DatasetLoadOptions options;
     options.max_materialized_examples = 0;
     options.basis_size = 32;
@@ -208,7 +208,7 @@ TEST_CASE("PackedMask push_back and PackedExamples append_example match full pac
     REQUIRE(unaligned_slice.output_values == expected_unaligned.output_values);
 }
 
-TEST_CASE("end-to-end symbolic synthesis and post-processing match full truth tables on built-in datasets") {
+TEST_CASE("end-to-end symbolic synthesis and post-processing match the materialized built-in datasets") {
     DatasetLoadOptions sym_opts;
     sym_opts.max_materialized_examples = 2;
     sym_opts.basis_size = 2;
@@ -284,7 +284,7 @@ TEST_CASE("local window SAT resynthesis refines against symbolic counterexamples
     REQUIRE(verify_program(simplified, exact.examples, exact.num_inputs, exact.num_outputs).empty());
 }
 
-TEST_CASE("symbolic datasets reject operations that need every row") {
+TEST_CASE("symbolic datasets reject operations that need every example") {
     const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
     REQUIRE_THROWS(make_smt2(dataset, SolveOptions{}));
     REQUIRE_THROWS(make_dimacs(dataset, SolveOptions{}));

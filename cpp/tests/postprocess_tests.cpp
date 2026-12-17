@@ -850,7 +850,7 @@ TEST_CASE("generators respect the candidate cap") {
 }
 
 TEST_CASE("post-process plateau rounds bound consecutive sideways steps") {
-    // On these rows the output has several one-gate implementations (XOR(I0, I1), AND(I2, I3), OR(I4, I5), ...)
+    // On these examples the output has several one-gate implementations (XOR(I0, I1), AND(I2, I3), OR(I4, I5), ...)
     // and none with zero gates, so every step is sideways.
     const std::vector<Example> examples = {
         make_example("000100", "0"),

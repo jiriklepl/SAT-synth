@@ -448,7 +448,7 @@ def _traffic_outputs(
     center: Sequence[Source],
     following: Sequence[Source],
 ) -> list[Source]:
-    # A state is two bits, one per kind of car, and never both: the dataset has no row with such a state.
+    # A state is two bits, one per kind of car, and never both: the dataset has no example with such a state.
     # The phase picks the kind that moves in this sub-step; the bit of the other kind is copied.
     other_phase = builder.not_(phase)
 

@@ -29,7 +29,7 @@
 
 namespace {
 
-// Number of sampled rows that post-processing simulates when the quantified domain is not unrolled.
+// Number of sampled examples that post-processing simulates when the quantified domain is not unrolled.
 constexpr std::size_t kPostProcessBasisSize = 4096;
 
 constexpr std::string_view check_result_name(z3::check_result result) {
@@ -105,7 +105,7 @@ std::vector<std::size_t> timed_verify_program_packed(const Program &program, con
     return mismatches;
 }
 
-// Rows of the whole quantified domain on which `program` is wrong; the verifier keeps the time itself.
+// Examples of the whole quantified domain on which `program` is wrong; the verifier keeps the time itself.
 std::vector<Example> symbolic_counterexamples(SymbolicVerifier &verifier, const Program &program,
                                               std::size_t max_counterexamples, ProfileData *profile) {
     return verifier.find_counterexamples(program, max_counterexamples, std::nullopt, profile);
@@ -215,7 +215,7 @@ SolveStatus map_status(z3::check_result result) {
 
 void require_materialized(const Dataset &dataset, const std::string &what) {
     if (dataset.fully_materialized) return;
-    throw std::runtime_error(std::format("{} needs the full dataset, but its quantified domain has {} rows and was "
+    throw std::runtime_error(std::format("{} needs the full dataset, but its quantified domain has {} examples and was "
                                          "not unrolled; raise --max-materialized-examples to unroll it",
                                          what, dataset.domain_size));
 }
@@ -300,7 +300,7 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
     }
 
     program = canonicalize_program(*program, shape.num_inputs);
-    // The example basis: the dataset's rows plus anything the symbolic verifier taught us.
+    // The example basis: the dataset's examples plus anything the symbolic verifier taught us.
     std::vector<Example> merged;
     std::span<const Example> basis = dataset.examples;
     if (!learned.empty()) {

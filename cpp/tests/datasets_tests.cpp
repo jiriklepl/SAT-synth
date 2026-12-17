@@ -62,7 +62,7 @@ TEST_CASE("max_examples does not sample a dataset") {
     REQUIRE(life.examples.size() == 512);
 }
 
-TEST_CASE("specific dataset rows match documented rules") {
+TEST_CASE("specific dataset examples match documented rules") {
     const Dataset adder = build_dataset_from_json(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}});
     REQUIRE_FALSE(adder.examples[0].input(0));
     REQUIRE_FALSE(adder.examples[0].input(1));
@@ -212,7 +212,7 @@ TEST_CASE("expression parser and native evaluator cover all operators and built-
     REQUIRE(dataset.num_outputs == 12);
     // Total domain is 2 * 2 * 2 = 8, minus 1 filtered by `where` = 7
     REQUIRE(dataset.examples.size() == 7);
-    // First row: a=1, cells=(0, 0) -> a==1 so output 9 is null (don't care), output 10 is false
+    // First example: a=1, cells=(0, 0) -> a==1 so output 9 is null (don't care), output 10 is false
     REQUIRE_FALSE(dataset.examples.front().output(9).has_value());
     REQUIRE(dataset.examples.front().output(10) == false);
 }
