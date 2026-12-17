@@ -1,4 +1,4 @@
-#include "config.hpp"
+#include "dataset_json.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>

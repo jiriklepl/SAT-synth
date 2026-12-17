@@ -127,10 +127,10 @@ When the total domain size exceeds `--max-materialized-examples` (default `65536
 
 - `sat_synth_cpp.cpp`: thin `main()` entrypoint delegating to `run_cli`.
 - `cli.*`: `cxxopts` command-line parsing, `run_cli` orchestration, and user-facing logging.
-- `config.*`: loading a Dataset JSON file and dumping a Dataset.
+- `dataset_json.*`: loading a Dataset JSON file and dumping a Dataset.
 - `datasets.*`: loader and evaluator for the declarative Dataset files in `cpp/datasets/*.json`.
 - `datasets/*.json`: declarative quantified dataset definitions.
-- `quantified_spec.hpp`: declarative AST for quantified domains, predicates, and basis seeds.
+- `quantified_specification.hpp`: declarative AST for quantified domains, predicates, and basis seeds.
 - `symbolic_verifier.*`: Z3 QF_BV symbolic miter verification, counterexample extraction, and the candidate
   verification oracle (packed simulation first, symbolic proof second).
 - `program.*`: program/data model, operator table, lookup tables and their normal form, invariant checks,

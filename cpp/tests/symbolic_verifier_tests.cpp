@@ -1,6 +1,6 @@
 #include "datasets.hpp"
 #include "program.hpp"
-#include "quantified_spec.hpp"
+#include "quantified_specification.hpp"
 #include "solver.hpp"
 #include "symbolic_verifier.hpp"
 

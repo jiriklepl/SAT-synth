@@ -1,6 +1,6 @@
 #include "datasets.hpp"
 
-#include "quantified_spec.hpp"
+#include "quantified_specification.hpp"
 
 #include <bit>
 #include <cctype>

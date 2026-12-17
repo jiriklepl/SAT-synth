@@ -1,7 +1,7 @@
 #include "cli.hpp"
 
 #include "assumptions.hpp"
-#include "config.hpp"
+#include "dataset_json.hpp"
 #include "datasets.hpp"
 #include "logging.hpp"
 #include "postprocess.hpp"

@@ -80,7 +80,7 @@ add_library(sat_synth_core
   cpp/analysis.cpp
   cpp/assumptions.cpp
   cpp/cli.cpp
-  cpp/config.cpp
+  cpp/dataset_json.cpp
   cpp/datasets.cpp
   cpp/encoding.cpp
   cpp/logging.cpp
@@ -123,7 +123,7 @@ if(BUILD_TESTING)
     cpp/tests/analysis_tests.cpp
     cpp/tests/assumptions_tests.cpp
     cpp/tests/cli_tests.cpp
-    cpp/tests/config_tests.cpp
+    cpp/tests/dataset_json_tests.cpp
     cpp/tests/datasets_tests.cpp
     cpp/tests/integration_tests.cpp
     cpp/tests/lut_tests.cpp
