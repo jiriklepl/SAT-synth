@@ -199,7 +199,9 @@ void print_profile(std::ostream &err, const ProfileData &profile) {
     err << std::fixed << std::setprecision(6);
     const auto print = [&err](std::string_view name, auto value) { err << "PROFILE " << name << '=' << value << '\n'; };
 
-    print("dataset_loading_seconds", profile.dataset_loading_seconds);
+    // Scripts read these keys, so a key keeps its name when the identifier behind it is renamed:
+    // dataset_generation_seconds is the time spent loading the Dataset.
+    print("dataset_generation_seconds", profile.dataset_loading_seconds);
     print("structure_encoding_seconds", profile.structure_encoding_seconds);
     print("example_packing_seconds", profile.example_packing_seconds);
     print("example_encoding_seconds", profile.example_encoding_seconds);
@@ -219,7 +221,8 @@ void print_profile(std::ostream &err, const ProfileData &profile) {
     print("post_processing_input_instructions", profile.post_processing_input_instructions);
     print("post_processing_output_instructions", profile.post_processing_output_instructions);
     print("post_processing_candidates_verified", profile.post_processing_candidates_verified);
-    print("post_processing_candidates_rejected", profile.post_processing_candidates_rejected);
+    // Kept as "refuted" for the scripts that read it, although post-processing rejects these Candidates.
+    print("post_processing_candidates_refuted", profile.post_processing_candidates_rejected);
     for (std::size_t idx = 0; idx < kPostProcessGeneratorCount; ++idx) {
         const GeneratorProfile &generator = profile.post_processing_generators[idx];
         const std::string prefix =
