@@ -442,7 +442,7 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
         REQUIRE(quiet_res.returncode == 0);
         REQUIRE_FALSE(quiet_res.stderr_text.contains("Built program structure"));
         REQUIRE_FALSE(quiet_res.stderr_text.contains("SAT in "));
-        REQUIRE(quiet_res.stderr_text.contains("PROFILE dataset_generation_seconds="));
+        REQUIRE(quiet_res.stderr_text.contains("PROFILE dataset_loading_seconds="));
 
         const CliRunResult verb_res = invoke_cli_config(
             xor1, {"-v", "--cegis", "--cegis-initial-size", "1", "--cegis-counterexamples", "1", "--no-shuffle"});

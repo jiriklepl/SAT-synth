@@ -17,7 +17,7 @@ void require_throws_message(const nlohmann::json &config, const std::string &mes
         REQUIRE(std::string(exc.what()) == message);
         return;
     }
-    FAIL("expected dataset generation to throw");
+    FAIL("expected building the Dataset to throw");
 }
 
 TEST_CASE("available datasets include the expected built-ins") {
@@ -30,7 +30,7 @@ TEST_CASE("available datasets include the expected built-ins") {
     REQUIRE(std::ranges::find(names, "life-compressed"s) != names.end());
 }
 
-TEST_CASE("built-in datasets generate expected basic shapes") {
+TEST_CASE("built-in Datasets have the expected basic shapes") {
     const Dataset adder =
         build_dataset_from_json(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}});
     REQUIRE(adder.num_inputs == 2);
@@ -49,7 +49,7 @@ TEST_CASE("built-in datasets generate expected basic shapes") {
     REQUIRE(life_compressed.examples.size() == 96);
 }
 
-TEST_CASE("dataset generator rejects unknown datasets") {
+TEST_CASE("loading rejects unknown Datasets") {
     REQUIRE_THROWS(default_dataset_json("missing"));
     REQUIRE_THROWS(build_dataset_from_json(nlohmann::json{{"type", "missing"}}));
 }

@@ -62,7 +62,7 @@ struct GeneratorProfile {
 };
 
 struct ProfileData {
-    double dataset_generation_seconds = 0.0;
+    double dataset_loading_seconds = 0.0;
     double structure_encoding_seconds = 0.0;
     double example_packing_seconds = 0.0;
     double example_encoding_seconds = 0.0;

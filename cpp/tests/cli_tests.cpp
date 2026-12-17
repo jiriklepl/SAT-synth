@@ -248,6 +248,7 @@ TEST_CASE("usage text calls what --config and --dataset select a Dataset") {
     REQUIRE(usage.contains("--config arg Path to a Dataset JSON file"));
     REQUIRE(usage.contains("--dataset arg Choose a built-in Dataset"));
     REQUIRE(usage.contains("--make-blif Output the Dataset in BLIF format and exit"));
+    REQUIRE(usage.contains("--dump-dataset Print the Dataset as JSON and exit"));
     REQUIRE_FALSE(usage.contains("JSON config"));
     REQUIRE_FALSE(usage.contains("dataset config"));
     REQUIRE_FALSE(usage.contains("problem specification"));

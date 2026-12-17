@@ -185,7 +185,7 @@ Assumption files use the same text format. Blank lines and lines starting with `
 
 Human-readable progress logs go to stderr. By default, the solver prints high-level lifecycle messages. Use `-v`/`--verbose` for detailed solver progress and repeat it, for example `-vv`, for trace-level batch and post-processing round summaries. `--quiet` suppresses these progress logs but does not suppress errors or `--profile`.
 
-`--profile` prints phase timings and counters to stderr. It covers dataset generation, structure encoding, example packing/encoding, Z3 solve time, model extraction, post-processing (per candidate generator: time, rewrites considered, candidates materialized and accepted, timeouts), packed verification, symbolic verification, and Z3 bit-vector literal cache hits/misses.
+`--profile` prints phase timings and counters to stderr. It covers Dataset loading, structure encoding, example packing/encoding, Z3 solve time, model extraction, post-processing (per candidate generator: time, rewrites considered, candidates materialized and accepted, timeouts), packed verification, symbolic verification, and Z3 bit-vector literal cache hits/misses.
 
 ## Post-processing
 

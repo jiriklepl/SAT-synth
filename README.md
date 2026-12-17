@@ -12,7 +12,7 @@ Built-in declarative datasets are located in `cpp/datasets/*.json` and can be se
 - Custom: pass a JSON path via `--config` (see [`cpp/README.md`](cpp/README.md) for the declarative quantified JSON schema).
 
 Schema options:
-- Built-in / parameterized generator:
+- Built-in Dataset selected by `type`, with parameters:
   - GoL: `{ "type": "gol", "instructions": 14, "gol": { "left_range": 4, "center_range": 3, "right_range": 4, "include_alive": true } }`
   - Adder: `{ "type": "adder", "num_inputs": 4, "instructions": 6 }`
 - Explicit examples: `{ "num_inputs": N, "num_outputs": M, "instructions": K, "examples": [{"inputs": [..], "outputs": [..]}, ...] }`

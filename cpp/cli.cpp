@@ -98,7 +98,7 @@ cxxopts::Options make_options() {
         ("dataset", "Choose a built-in Dataset", cxxopts::value<std::string>())
         ("assume", "Path to a program text file whose Instructions and Outputs are fixed (a complete program is only checked), or - for stdin", cxxopts::value<std::string>())
         ("list-datasets", "List built-in datasets")
-        ("dump-dataset", "Print the generated dataset JSON and exit")
+        ("dump-dataset", "Print the Dataset as JSON and exit")
         ("make-smt2", "Output the problem in SMT-LIB2 format and exit")
         ("make-dimacs", "Output the problem in DIMACS CNF format and exit")
         ("make-blif", "Output the Dataset in BLIF format and exit")
@@ -199,7 +199,7 @@ void print_profile(std::ostream &err, const ProfileData &profile) {
     err << std::fixed << std::setprecision(6);
     const auto print = [&err](std::string_view name, auto value) { err << "PROFILE " << name << '=' << value << '\n'; };
 
-    print("dataset_generation_seconds", profile.dataset_generation_seconds);
+    print("dataset_loading_seconds", profile.dataset_loading_seconds);
     print("structure_encoding_seconds", profile.structure_encoding_seconds);
     print("example_packing_seconds", profile.example_packing_seconds);
     print("example_encoding_seconds", profile.example_encoding_seconds);
@@ -360,7 +360,7 @@ int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ost
         ProfileData profile;
         const auto dataset_start = Clock::now();
         Dataset dataset = load_requested_dataset(cli);
-        if (cli.profile) profile.dataset_generation_seconds = elapsed_seconds(dataset_start);
+        if (cli.profile) profile.dataset_loading_seconds = elapsed_seconds(dataset_start);
         logger.log(log_level::kProgress,
                    "Loaded Dataset with {} Examples, {} Inputs, {} Outputs, and an Instruction budget of {}",
                    dataset.examples.size(), dataset.num_inputs, dataset.num_outputs, dataset.instruction_budget);
