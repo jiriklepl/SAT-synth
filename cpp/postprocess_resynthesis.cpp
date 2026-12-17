@@ -56,10 +56,6 @@ struct WindowFunction {
     std::map<std::uint64_t, Row> rows;  // keyed by input pattern, bit i = value of inputs[i]
 };
 
-bool is_instruction(const Program &program, int num_inputs, int source) {
-    return is_instruction_source(source, num_inputs, static_cast<int>(program.instrs.size()));
-}
-
 const Instruction &instruction_at(const Program &program, int num_inputs, int source) {
     return program.instrs[static_cast<std::size_t>(instruction_index_from_source(source, num_inputs))];
 }
@@ -80,7 +76,10 @@ std::vector<std::vector<int>> rooted_windows(int root, const Program &program, i
         if (selected.size() < size) {
             for (const int source : selected) {
                 for (const int operand : operands(instruction_at(program, num_inputs, source))) {
-                    if (!is_instruction(program, num_inputs, operand) || selected.contains(operand)) continue;
+                    if (!is_instruction_source(operand, num_inputs, static_cast<int>(program.instrs.size())) ||
+                        selected.contains(operand)) {
+                        continue;
+                    }
                     const bool read_only_inside = std::ranges::all_of(
                         users[static_cast<std::size_t>(operand)], [&](int user) { return selected.contains(user); });
                     if (!read_only_inside) continue;

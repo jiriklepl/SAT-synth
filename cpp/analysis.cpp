@@ -9,6 +9,7 @@
 #include <cstddef>
 
 #include <algorithm>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -16,6 +17,11 @@ namespace {
 
 std::size_t at(int source) {
     return static_cast<std::size_t>(source);
+}
+
+// The first instruction that can read `source`: instructions only read earlier sources.
+std::size_t first_possible_reader(int source, int num_inputs) {
+    return source <= num_inputs ? 0 : at(instruction_index_from_source(source, num_inputs)) + 1;
 }
 
 }  // namespace
@@ -56,8 +62,9 @@ std::vector<int> output_cone_sizes(const Program &program, int num_inputs) {
         while (!to_visit.empty()) {
             const int source = to_visit.back();
             to_visit.pop_back();
-            if (!is_instruction_source(source, num_inputs, length)) continue;
-            const auto idx = at(instruction_index_from_source(source, num_inputs));
+            const std::optional<int> instr_idx = instruction_index_of(source, num_inputs, length);
+            if (!instr_idx.has_value()) continue;
+            const auto idx = at(*instr_idx);
             if (visited[idx]) continue;
             visited[idx] = true;
             ++cone_size;
@@ -72,8 +79,8 @@ std::vector<int> instruction_fanouts(const Program &program, int num_inputs) {
     const int length = static_cast<int>(program.instrs.size());
     std::vector<int> fanouts(program.instrs.size(), 0);
     const auto count_use = [&](int source) {
-        if (is_instruction_source(source, num_inputs, length)) {
-            ++fanouts[at(instruction_index_from_source(source, num_inputs))];
+        if (const std::optional<int> instr_idx = instruction_index_of(source, num_inputs, length)) {
+            ++fanouts[at(*instr_idx)];
         }
     };
     for (const Instruction &instr : program.instrs) {
@@ -100,9 +107,7 @@ std::vector<std::vector<int>> source_users(const Program &program, int num_input
 std::vector<bool> transitive_fanout(const Program &program, int num_inputs, int source) {
     std::vector<bool> depends(at(source_count(program, num_inputs)), false);
     depends[at(source)] = true;
-    // Instructions only read earlier sources, so nothing before `source` can depend on it.
-    const std::size_t first = source <= num_inputs ? 0 : at(instruction_index_from_source(source, num_inputs)) + 1;
-    for (std::size_t idx = first; idx < program.instrs.size(); ++idx) {
+    for (std::size_t idx = first_possible_reader(source, num_inputs); idx < program.instrs.size(); ++idx) {
         const Operands sources = operands(program.instrs[idx]);
         if (std::ranges::any_of(sources, [&](int operand) { return depends[at(operand)]; })) {
             depends[at(instruction_source(static_cast<int>(idx), num_inputs))] = true;
@@ -117,8 +122,9 @@ int independent_instruction_pairs(const Program &program, int num_inputs) {
     int independent = 0;
     for (std::size_t idx = 0; idx < length; ++idx) {
         for (const int source : operands(program.instrs[idx])) {
-            if (!is_instruction_source(source, num_inputs, static_cast<int>(length))) continue;
-            const auto dependency = at(instruction_index_from_source(source, num_inputs));
+            const std::optional<int> instr_idx = instruction_index_of(source, num_inputs, static_cast<int>(length));
+            if (!instr_idx.has_value()) continue;
+            const auto dependency = at(*instr_idx);
             fan_in[idx].set(dependency);
             fan_in[idx] |= fan_in[dependency];
         }
@@ -157,8 +163,7 @@ PackedMask observability_mask(const Program &program, const PackedExamples &pack
         return changed[at(operand)] ? flipped[at(operand)] : values[at(operand)];
     };
 
-    const std::size_t first = source <= num_inputs ? 0 : at(instruction_index_from_source(source, num_inputs)) + 1;
-    for (std::size_t idx = first; idx < program.instrs.size(); ++idx) {
+    for (std::size_t idx = first_possible_reader(source, num_inputs); idx < program.instrs.size(); ++idx) {
         const Instruction &instr = program.instrs[idx];
         if (std::ranges::none_of(operands(instr), [&](int operand) { return changed[at(operand)]; })) continue;
         const auto target = at(instruction_source(static_cast<int>(idx), num_inputs));

@@ -111,7 +111,7 @@ double deterministic_random_score(const Program &program, unsigned random_seed) 
 
 ProgramScore score_program(const Program &program, int num_inputs, const PackedExamples &packed,
                            const PostProcessScorePhase &phase, unsigned random_seed) {
-    const auto first_instruction_source = static_cast<std::ptrdiff_t>(num_inputs) + 1;
+    const auto first_instruction_source = static_cast<std::ptrdiff_t>(instruction_source(0, num_inputs));
     std::optional<std::vector<int>> cached_depths;
     std::optional<std::vector<int>> cached_output_depths;
     std::optional<std::vector<int>> cached_cone_sizes;

@@ -58,9 +58,15 @@ constexpr int instruction_index_from_source(int source, int num_inputs) {
     return source - num_inputs - 1;
 }
 
-constexpr bool is_instruction_source(int source, int num_inputs, int program_length) {
+// The index of the instruction that `source` names in a program of `program_length` instructions, if it names one.
+constexpr std::optional<int> instruction_index_of(int source, int num_inputs, int program_length) {
     const int idx = instruction_index_from_source(source, num_inputs);
-    return idx >= 0 && idx < program_length;
+    if (idx < 0 || idx >= program_length) return std::nullopt;
+    return idx;
+}
+
+constexpr bool is_instruction_source(int source, int num_inputs, int program_length) {
+    return instruction_index_of(source, num_inputs, program_length).has_value();
 }
 
 struct ProgramShape {
