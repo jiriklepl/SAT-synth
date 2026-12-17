@@ -77,8 +77,8 @@ Program timed_post_process_program(const Program &program, std::span<const Examp
     if (profile != nullptr) {
         profile->post_processing_seconds += elapsed_seconds(start);
         ++profile->post_processing_runs;
-        profile->post_processing_input_instructions += program.instrs.size();
-        profile->post_processing_output_instructions += processed.instrs.size();
+        profile->post_processing_input_length += program.instrs.size();
+        profile->post_processing_output_length += processed.instrs.size();
     }
     return processed;
 }

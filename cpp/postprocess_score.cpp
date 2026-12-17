@@ -28,7 +28,7 @@ std::span<const PostProcessScoreMetricInfo> post_process_score_metrics() {
         {OutputDepth, "output-depth"},
         {MaxOutputDepth, "max-output-depth"},
         {SumOutputDepth, "sum-output-depth"},
-        {TotalNodeDepth, "total-node-depth"},
+        {TotalInstructionDepth, "total-instruction-depth"},
         {TotalTreeSize, "total-tree-size"},
         {OperatorCost, "operator-cost"},
         {XorCount, "xor-count"},
@@ -149,7 +149,7 @@ ProgramScore score_program(const Program &program, int num_inputs, const PackedE
             return scalar(max_of(output_depths()));
         case PostProcessScoreMetric::SumOutputDepth:
             return scalar(sum_of(output_depths()));
-        case PostProcessScoreMetric::TotalNodeDepth:
+        case PostProcessScoreMetric::TotalInstructionDepth:
             return scalar(sum_of(std::span(depths()).subspan(static_cast<std::size_t>(first_instruction_source))));
         case PostProcessScoreMetric::TotalTreeSize: {
             const std::vector<double> sizes = source_tree_sizes(program, num_inputs);

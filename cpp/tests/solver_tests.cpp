@@ -138,8 +138,8 @@ TEST_CASE("solver profiles post-processing when enabled") {
     const SolveResult result = solve_dataset(dataset, options);
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(profile.post_processing_runs == 1);
-    REQUIRE(profile.post_processing_input_instructions == 2);
-    REQUIRE(profile.post_processing_output_instructions < profile.post_processing_input_instructions);
+    REQUIRE(profile.post_processing_input_length == 2);
+    REQUIRE(profile.post_processing_output_length < profile.post_processing_input_length);
     REQUIRE(profile.post_processing_seconds >= 0.0);
 }
 

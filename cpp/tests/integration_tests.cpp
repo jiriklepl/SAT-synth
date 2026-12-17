@@ -455,8 +455,8 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
         REQUIRE(quiet_res.returncode == 0);
         REQUIRE_FALSE(quiet_res.stderr_text.contains("Built program structure"));
         REQUIRE_FALSE(quiet_res.stderr_text.contains("SAT in "));
-        // Scripts read the --profile keys, so they keep their names when the identifiers behind them change.
-        REQUIRE(quiet_res.stderr_text.contains("PROFILE dataset_generation_seconds="));
+        REQUIRE(quiet_res.stderr_text.contains("PROFILE dataset_loading_seconds="));
+        REQUIRE_FALSE(quiet_res.stderr_text.contains("dataset_generation_seconds"));
 
         const CliRunResult verb_res = invoke_cli_dataset(
             xor1, {"-v", "--cegis", "--cegis-initial-size", "1", "--cegis-counterexamples", "1", "--no-shuffle"});
@@ -487,10 +487,11 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
         REQUIRE(res.stderr_text.contains("Post-process phase 1/1"));
         REQUIRE(res.stderr_text.contains("Post-process round 1"));
         REQUIRE(res.stderr_text.contains("PROFILE post_processing_runs=1"));
-        REQUIRE(res.stderr_text.contains("PROFILE post_processing_input_instructions=2"));
-        REQUIRE(res.stderr_text.contains("PROFILE post_processing_output_instructions=1"));
-        // Scripts read this key, so it keeps its name although post-processing rejects Candidates.
-        REQUIRE(res.stderr_text.contains("PROFILE post_processing_candidates_refuted="));
+        REQUIRE(res.stderr_text.contains("PROFILE post_processing_input_length=2"));
+        REQUIRE(res.stderr_text.contains("PROFILE post_processing_output_length=1"));
+        REQUIRE(res.stderr_text.contains("PROFILE post_processing_candidates_rejected="));
+        REQUIRE_FALSE(res.stderr_text.contains("_instructions="));
+        REQUIRE_FALSE(res.stderr_text.contains("refuted"));
         REQUIRE(std::regex_search(res.stderr_text,
                                   std::regex("PROFILE post_processing_substitution_candidates_considered=[1-9]")));
         REQUIRE(std::regex_search(res.stderr_text,

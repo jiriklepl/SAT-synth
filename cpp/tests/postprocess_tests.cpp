@@ -192,7 +192,7 @@ TEST_CASE("post-process score metrics compute expected structural values") {
         {.metric = PostProcessScoreMetric::OutputDepth, .descending = false},
         {.metric = PostProcessScoreMetric::MaxOutputDepth, .descending = false},
         {.metric = PostProcessScoreMetric::SumOutputDepth, .descending = false},
-        {.metric = PostProcessScoreMetric::TotalNodeDepth, .descending = false},
+        {.metric = PostProcessScoreMetric::TotalInstructionDepth, .descending = false},
         {.metric = PostProcessScoreMetric::TotalTreeSize, .descending = false},
         {.metric = PostProcessScoreMetric::OperatorCost, .descending = false},
         {.metric = PostProcessScoreMetric::XorCount, .descending = false},
@@ -216,7 +216,7 @@ TEST_CASE("post-process score metrics compute expected structural values") {
     REQUIRE(score.parts[1] == std::vector<double>{2.0});     // output-depth
     REQUIRE(scalar(2) == 2.0);                               // max-output-depth
     REQUIRE(scalar(3) == 2.0);                               // sum-output-depth
-    REQUIRE(scalar(4) == 3.0);                               // total-node-depth
+    REQUIRE(scalar(4) == 3.0);                               // total-instruction-depth
     REQUIRE(scalar(5) == 3.0);                               // total-tree-size
     REQUIRE(scalar(6) == 3.0);                               // operator-cost
     REQUIRE(scalar(7) == 1.0);                               // xor-count
@@ -238,6 +238,13 @@ TEST_CASE("post-process score metric table round-trips every metric name") {
         REQUIRE(post_process_score_metric_name(info.metric) == info.name);
     }
     REQUIRE_THROWS_AS(post_process_score_metric_by_name("not-a-metric"), std::runtime_error);
+}
+
+TEST_CASE("the sum of the depths of all instructions is the metric total-instruction-depth") {
+    REQUIRE(post_process_score_metric_by_name("total-instruction-depth") ==
+            PostProcessScoreMetric::TotalInstructionDepth);
+    REQUIRE(post_process_score_metric_name(PostProcessScoreMetric::TotalInstructionDepth) == "total-instruction-depth");
+    REQUIRE_THROWS_AS(post_process_score_metric_by_name("total-node-depth"), std::runtime_error);
 }
 
 TEST_CASE("post-process score keeps profile metrics from shifting later metrics") {

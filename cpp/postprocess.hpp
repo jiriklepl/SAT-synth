@@ -20,7 +20,7 @@ enum class PostProcessScoreMetric : std::uint8_t {
     OutputDepth,
     MaxOutputDepth,
     SumOutputDepth,
-    TotalNodeDepth,
+    TotalInstructionDepth,
     TotalTreeSize,
     OperatorCost,
     XorCount,
