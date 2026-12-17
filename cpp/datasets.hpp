@@ -54,8 +54,14 @@ struct DatasetLoadOptions {
 };
 
 std::vector<std::string> available_dataset_names();
-nlohmann::json default_dataset_json(const std::string &name);
-Dataset build_dataset_from_json(const nlohmann::json &description, const DatasetLoadOptions &options = {});
+// A Dataset JSON either defines a Dataset (a definition: a Quantified specification, as in datasets/*.json) or selects
+// a built-in one (a selector: its name as `type`, and values for the parameters that its definition reads).
+
+// The selector of the built-in Dataset `name`, with the default parameters and Instruction budget of its definition.
+nlohmann::json default_dataset_selector(const std::string &name);
+// The Dataset that `selector` selects, or that it defines if it has `forall`. The `instructions` of a selector override
+// the Instruction budget of the definition.
+Dataset build_dataset_from_json(const nlohmann::json &selector, const DatasetLoadOptions &options = {});
 
 // An example spelled as bit strings read from left to right: character `i` of `inputs` is input `i`, and likewise for
 // `outputs`. A '1' in `dont_care` marks the output at that position as a don't-care; without it every output counts.

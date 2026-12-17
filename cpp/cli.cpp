@@ -149,7 +149,7 @@ Dataset load_requested_dataset(const CliOptions &cli) {
     load_options.basis_size = std::max(cli.cegis_initial_size, kDefaultBasisSize);
     load_options.seed = cli.seed;
     Dataset dataset = cli.config_path.empty()
-                          ? build_dataset_from_json(default_dataset_json(cli.dataset_name), load_options)
+                          ? build_dataset_from_json(default_dataset_selector(cli.dataset_name), load_options)
                           : load_dataset_file(cli.config_path, load_options);
     if (exports_full_dataset(cli) && !dataset.fully_materialized) {
         throw std::runtime_error(std::format("the quantified dataset has {} rows, which exceeds "

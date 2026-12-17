@@ -75,9 +75,9 @@ int main(int argc, char **argv) {
             throw std::runtime_error(std::format("Invalid state count for dataset: {}", dataset_name));
         }
 
-        nlohmann::json description = default_dataset_json(dataset_name);
-        if (info.minimum_states.has_value()) description[dataset_name]["states"] = states;
-        const Dataset dataset = build_dataset_from_json(description);
+        nlohmann::json selector = default_dataset_selector(dataset_name);
+        if (info.minimum_states.has_value()) selector[dataset_name]["states"] = states;
+        const Dataset dataset = build_dataset_from_json(selector);
         std::ifstream input(args["program"].as<std::string>());
         if (!input) throw std::runtime_error("Could not open program file");
         const Program program = parse_program(input, dataset.num_inputs, dataset.num_outputs);

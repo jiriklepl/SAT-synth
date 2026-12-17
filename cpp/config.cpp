@@ -37,16 +37,16 @@ nlohmann::json dataset_to_json(const Dataset &dataset) {
     return result;
 }
 
-Dataset load_explicit_examples(const nlohmann::json &description) {
+Dataset load_explicit_examples(const nlohmann::json &definition) {
     Dataset result;
-    result.num_inputs = description.at("num_inputs").get<int>();
-    result.num_outputs = description.at("num_outputs").get<int>();
-    result.instruction_budget = description.value("instructions", kDefaultInstructionBudget);
+    result.num_inputs = definition.at("num_inputs").get<int>();
+    result.num_outputs = definition.at("num_outputs").get<int>();
+    result.instruction_budget = definition.value("instructions", kDefaultInstructionBudget);
     if (result.num_inputs <= 0 || result.num_outputs <= 0 || result.instruction_budget < 0) {
         throw std::runtime_error("Invalid num_inputs, num_outputs, or instructions");
     }
 
-    for (const auto &raw_ex : description.at("examples")) {
+    for (const auto &raw_ex : definition.at("examples")) {
         Example ex;
         for (const auto &raw_input : raw_ex.at("inputs")) {
             if (!raw_input.is_boolean()) {
@@ -80,9 +80,9 @@ Dataset load_dataset_file(const std::string &path, const DatasetLoadOptions &opt
     if (!in) {
         throw std::runtime_error(std::format("Dataset file not found: {}", path));
     }
-    nlohmann::json description;
-    in >> description;
+    nlohmann::json dataset_json;
+    in >> dataset_json;
 
-    if (description.contains("examples")) return load_explicit_examples(description);
-    return build_dataset_from_json(description, options);
+    if (dataset_json.contains("examples")) return load_explicit_examples(dataset_json);
+    return build_dataset_from_json(dataset_json, options);
 }

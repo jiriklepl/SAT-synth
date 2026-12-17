@@ -196,7 +196,7 @@ TEST_CASE("CLI solves the adder given by type and as a built-in Dataset") {
     const Program prog = parse_emitted_program(res.stdout_text, expected.num_inputs, expected.num_outputs);
     REQUIRE(verify_program(prog, expected.examples, expected.num_inputs, expected.num_outputs).empty());
 
-    const Dataset builtin_adder = build_dataset_from_json(default_dataset_json("adder"));
+    const Dataset builtin_adder = build_dataset_from_json(default_dataset_selector("adder"));
     const CliRunResult dataset_res = invoke_cli_args(
         {"--dataset", "adder", "--cegis", "--cegis-initial-size", "2", "--cegis-counterexamples", "2", "--no-shuffle"});
     INFO("stderr: " << dataset_res.stderr_text);
@@ -485,7 +485,7 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
     }
 
     SECTION("symbolic CEGIS and post-processing via --max-materialized-examples") {
-        const Dataset full_adder = build_dataset_from_json(default_dataset_json("adder"));
+        const Dataset full_adder = build_dataset_from_json(default_dataset_selector("adder"));
         const CliRunResult res = invoke_cli_args({
             "--dataset",
             "adder",

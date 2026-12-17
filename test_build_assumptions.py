@@ -15,13 +15,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from build_assumptions import build_reference_program, read_dump
+from build_assumptions import NOT_MATERIALIZED, build_reference_program, read_dump
 
 _ROOT = Path(__file__).resolve().parent
 _SCRIPT = _ROOT / "build_assumptions.py"
-
-# Too large for --dump-dataset; their hand-written Programs are built without a dump.
-_NOT_MATERIALIZED = {"excitable", "cyclic"}
 
 
 @functools.cache
@@ -144,7 +141,7 @@ class ReferenceProgramTests(unittest.TestCase):
             "traffic",
         ]:
             with self.subTest(name=name):
-                if name in _NOT_MATERIALIZED:
+                if name in NOT_MATERIALIZED:
                     program = self.build("--dataset", name)
                 else:
                     program = self.build("--dataset", name, "-", stdin=_dump(name))
@@ -252,7 +249,7 @@ class ReferenceProgramTests(unittest.TestCase):
         for name in names:
             with self.subTest(name=name):
                 result = _run_dump(name)
-                self.assertEqual(result.returncode != 0, name in _NOT_MATERIALIZED, result.stderr)
+                self.assertEqual(result.returncode != 0, name in NOT_MATERIALIZED, result.stderr)
 
 
 class BuildReferenceProgramTests(unittest.TestCase):

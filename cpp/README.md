@@ -88,7 +88,7 @@ A Dataset JSON file either lists explicit `examples` or gives a Quantified speci
 
 ### Schema Reference
 
-- **`defaults`** *(object, optional)*: Default parameter values. `default_dataset_json(name)` returns them, with `type` and `instructions`, as the Dataset JSON of the built-in Dataset `name`.
+- **`defaults`** *(object, optional)*: Default parameter values. `default_dataset_selector(name)` returns them, with `type` and `instructions`, as the Dataset JSON that selects the built-in Dataset `name`.
 - **`params`** *(object, optional)*: Parameter bindings `{"<name>": {"path": "<dotted.path>" | ["<path1>", ...], "default": <int|bool>}}` resolved against the Dataset JSON that selects this Dataset: the `--config` file, or the defaults for `--dataset`.
 - **`constraints`** *(array, optional)*: Static validation rules `{"check": "<expr>", "error": "<message>"}` evaluated before building the dataset.
 - **`let`** *(object, optional)*: Static scalar constants evaluated in dependency order before quantification.

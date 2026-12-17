@@ -846,7 +846,7 @@ def main() -> None:
         program = _ReferenceProgram(hand_written.lines, hand_written.length, None)
         num_inputs, num_outputs = hand_written.num_inputs, hand_written.num_outputs
         instruction_budget = int(_load_dataset_json(args.dataset)["instructions"])
-        examples = "not checked, as the dataset is not materialized; sat_synth_cpp --assume checks them"
+        examples_note = "not checked, as the dataset is not materialized; sat_synth_cpp --assume checks them"
     else:
         dataset = _read_dump_argument(args.dump)
         program = _build_reference_program(
@@ -859,7 +859,7 @@ def main() -> None:
         )
         num_inputs, num_outputs = dataset.num_inputs, dataset.num_outputs
         instruction_budget = dataset.instruction_budget
-        examples = str(len(dataset.examples))
+        examples_note = str(len(dataset.examples))
     lines, length = program.lines, program.length
     if args.instructions is not None:
         instruction_budget = args.instructions
@@ -871,7 +871,7 @@ def main() -> None:
 
     output_lines = [
         f"# dataset: {args.dataset or ('stdin' if args.dump == '-' else args.dump)}",
-        f"# examples: {examples}",
+        f"# examples: {examples_note}",
         f"# inputs: {num_inputs}",
         f"# outputs: {num_outputs}",
         f"# strategy: {args.strategy}",

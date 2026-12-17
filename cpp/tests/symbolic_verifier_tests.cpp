@@ -55,7 +55,7 @@ Program random_program(std::mt19937 &rng, int num_inputs, int num_outputs, int l
 TEST_CASE("huge quantified domains are not unrolled") {
     const auto start = std::chrono::steady_clock::now();
     for (const char *name : {"excitable", "cyclic"}) {
-        const Dataset dataset = build_dataset_from_json(default_dataset_json(name));
+        const Dataset dataset = build_dataset_from_json(default_dataset_selector(name));
         REQUIRE_FALSE(dataset.fully_materialized);
         REQUIRE(dataset.quantified != nullptr);
         REQUIRE(dataset.domain_size > kDefaultMaxMaterializedExamples);
@@ -64,12 +64,12 @@ TEST_CASE("huge quantified domains are not unrolled") {
     }
     REQUIRE(std::chrono::steady_clock::now() - start < std::chrono::seconds(5));
 
-    const Dataset cyclic = build_dataset_from_json(default_dataset_json("cyclic"));
+    const Dataset cyclic = build_dataset_from_json(default_dataset_selector("cyclic"));
     REQUIRE(cyclic.domain_size == 35184372088832ULL);  // 32^9
 }
 
 TEST_CASE("small quantified domains stay materialized") {
-    const Dataset dataset = build_dataset_from_json(default_dataset_json("life"));
+    const Dataset dataset = build_dataset_from_json(default_dataset_selector("life"));
     REQUIRE(dataset.fully_materialized);
     REQUIRE(dataset.examples.size() == 512);
     REQUIRE(dataset.domain_size == 512);
@@ -80,8 +80,8 @@ TEST_CASE("seeded basis is deterministic and consists of valid rows") {
     options.max_materialized_examples = 0;
     options.basis_size = 32;
     options.seed = 7;
-    const Dataset first = build_dataset_from_json(default_dataset_json("excitable"), options);
-    const Dataset second = build_dataset_from_json(default_dataset_json("excitable"), options);
+    const Dataset first = build_dataset_from_json(default_dataset_selector("excitable"), options);
+    const Dataset second = build_dataset_from_json(default_dataset_selector("excitable"), options);
     REQUIRE(first.examples.size() == 32);
     REQUIRE(first.examples.size() == second.examples.size());
     for (std::size_t idx = 0; idx < first.examples.size(); ++idx) {
@@ -95,7 +95,7 @@ TEST_CASE("symbolic verifier agrees with native verification on random programs"
     for (const char *name : {"adder", "gol", "gol1", "gol2", "sloppy-adder", "sloppy-adder3", "life", "life-compressed",
                              "maze", "brian", "fire", "wire-compressed", "critters", "traffic"}) {
         INFO(name);
-        const Dataset exact = build_dataset_from_json(default_dataset_json(name));
+        const Dataset exact = build_dataset_from_json(default_dataset_selector(name));
         REQUIRE(exact.fully_materialized);
         SymbolicVerifier verifier(exact.quantified);
         for (int round = 0; round < 12; ++round) {
@@ -117,7 +117,7 @@ TEST_CASE("symbolic verifier agrees with native verification on random programs"
 TEST_CASE("symbolic verifier handles the full excitable and wire domains") {
     for (const char *name : {"excitable", "wire", "cyclic"}) {
         INFO(name);
-        const Dataset dataset = build_dataset_from_json(default_dataset_json(name), force_symbolic());
+        const Dataset dataset = build_dataset_from_json(default_dataset_selector(name), force_symbolic());
         REQUIRE_FALSE(dataset.fully_materialized);
         SymbolicVerifier verifier(dataset.quantified);
         std::mt19937 rng(99);
@@ -181,7 +181,7 @@ TEST_CASE("post-processing under a symbolic Quantified specification only return
 }
 
 TEST_CASE("PackedMask push_back and PackedExamples append_example match full packing across word boundaries") {
-    const Dataset exact = build_dataset_from_json(default_dataset_json("life"));
+    const Dataset exact = build_dataset_from_json(default_dataset_selector("life"));
     REQUIRE(exact.examples.size() == 512);
     const PackedExamples full = pack_examples(exact.examples, exact.num_inputs, exact.num_outputs);
 
@@ -214,13 +214,13 @@ TEST_CASE("end-to-end symbolic synthesis and post-processing match full truth ta
     sym_opts.basis_size = 2;
     sym_opts.seed = 42;
 
-    nlohmann::json adder = default_dataset_json("adder");
+    nlohmann::json adder = default_dataset_selector("adder");
     adder["instructions"] = 6;  // slightly non-minimal to exercise post-processing
 
-    nlohmann::json sloppy = default_dataset_json("sloppy-adder");
+    nlohmann::json sloppy = default_dataset_selector("sloppy-adder");
     sloppy["instructions"] = 8;
 
-    nlohmann::json gol1 = default_dataset_json("gol1");
+    nlohmann::json gol1 = default_dataset_selector("gol1");
 
     for (const nlohmann::json &spec_cfg : {adder, sloppy, gol1}) {
         const Dataset exact = build_dataset_from_json(spec_cfg);

@@ -38,25 +38,25 @@ TEST_CASE("built-in Datasets have the expected basic shapes") {
     REQUIRE(adder.instruction_budget == 2);
     REQUIRE(adder.examples.size() == 4);
 
-    const Dataset traffic = build_dataset_from_json(default_dataset_json("traffic"));
+    const Dataset traffic = build_dataset_from_json(default_dataset_selector("traffic"));
     REQUIRE(traffic.num_inputs == 7);
     REQUIRE(traffic.num_outputs == 2);
     REQUIRE(traffic.examples.size() == 54);
 
-    const Dataset life_compressed = build_dataset_from_json(default_dataset_json("life-compressed"));
+    const Dataset life_compressed = build_dataset_from_json(default_dataset_selector("life-compressed"));
     REQUIRE(life_compressed.num_inputs == 7);
     REQUIRE(life_compressed.num_outputs == 1);
     REQUIRE(life_compressed.examples.size() == 96);
 }
 
 TEST_CASE("loading rejects unknown Datasets") {
-    REQUIRE_THROWS(default_dataset_json("missing"));
+    REQUIRE_THROWS(default_dataset_selector("missing"));
     REQUIRE_THROWS(build_dataset_from_json(nlohmann::json{{"type", "missing"}}));
 }
 
 TEST_CASE("max_examples does not sample a dataset") {
     // Large domains are checked symbolically instead, so every dataset keeps its whole domain.
-    nlohmann::json life_selector = default_dataset_json("life");
+    nlohmann::json life_selector = default_dataset_selector("life");
     life_selector["life"] = {{"max_examples", 4}, {"seed", 0}};
     const Dataset life = build_dataset_from_json(life_selector);
     REQUIRE(life.examples.size() == 512);
@@ -74,7 +74,7 @@ TEST_CASE("specific dataset rows match documented rules") {
     REQUIRE(adder.examples[3].output(0) == false);
     REQUIRE(adder.examples[3].output(1) == true);
 
-    const Dataset critters = build_dataset_from_json(default_dataset_json("critters"));
+    const Dataset critters = build_dataset_from_json(default_dataset_selector("critters"));
     REQUIRE_FALSE(critters.examples.front().input(0));
     REQUIRE_FALSE(critters.examples.front().input(1));
     REQUIRE_FALSE(critters.examples.front().input(2));

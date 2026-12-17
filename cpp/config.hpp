@@ -7,5 +7,5 @@
 #include <string>
 
 nlohmann::json dataset_to_json(const Dataset &dataset);
-Dataset load_explicit_examples(const nlohmann::json &description);
+Dataset load_explicit_examples(const nlohmann::json &definition);
 Dataset load_dataset_file(const std::string &path, const DatasetLoadOptions &options = {});

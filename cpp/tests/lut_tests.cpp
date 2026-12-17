@@ -80,7 +80,7 @@ Program full_adder() {
 }
 
 Dataset adder_dataset(int instruction_budget) {
-    Dataset dataset = build_dataset_from_json(default_dataset_json("adder"));
+    Dataset dataset = build_dataset_from_json(default_dataset_selector("adder"));
     dataset.instruction_budget = instruction_budget;
     return dataset;
 }
@@ -647,7 +647,7 @@ TEST_CASE("symbolic verifier agrees with native verification on lookup-table pro
     std::mt19937 rng(4321);
     for (const char *name : {"adder", "gol", "life-compressed", "fire"}) {
         INFO(name);
-        const Dataset exact = build_dataset_from_json(default_dataset_json(name));
+        const Dataset exact = build_dataset_from_json(default_dataset_selector(name));
         REQUIRE(exact.fully_materialized);
         SymbolicVerifier verifier(exact.quantified);
         for (int round = 0; round < 12; ++round) {
