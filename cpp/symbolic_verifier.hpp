@@ -51,13 +51,13 @@ private:
     std::vector<z3::expr> output_cares_;
 };
 
-// Counterexamples that the oracle asks the symbolic verifier for when it rejects a candidate: a few rows sharpen
-// the example basis more than one does and cost little once the solver has found the first.
+// Counterexamples that the oracle asks the symbolic verifier for when it rejects a candidate: a few Counterexamples
+// sharpen the example basis more than one does and cost little once the solver has found the first.
 constexpr std::size_t kOracleCounterexamples = 4;
 
 // Unified candidate verification oracle combining fast 64-bit word-parallel simulation on the active
-// `PackedExamples` basis with exact symbolic miter verification for Quantified specifications that are not
-// Materialized.
+// `PackedExamples` basis with exact symbolic miter verification against the Quantified specification of a Dataset
+// that is not Materialized.
 class VerificationOracle {
 public:
     VerificationOracle(std::span<const Example> initial_examples, int num_inputs, int num_outputs,

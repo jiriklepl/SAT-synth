@@ -91,7 +91,7 @@ A **Cellular automaton dataset** whose **Inputs** are pre-counted column sums of
 An **Instruction** or an **Output** binding fixed in advance for the solver. A complete set of **Assumptions** is a **Program**, which the solver only checks.
 
 **Reference program**:
-A complete **Program** built by a known construction, such as a hand-written cellular-automaton gate network or a DNF, instead of by search. It is the usual starting point for **Post-processing**.
+A complete **Program** built by a known construction, such as a hand-written **Program** of **Gates** for a cellular automaton or a DNF, instead of by search. It is the usual starting point for **Post-processing**.
 _Avoid_: assumptions, known circuit
 
 ### Lower bounds

@@ -151,14 +151,14 @@ class ReferenceProgramTests(unittest.TestCase):
 
     def test_states_sets_the_state_count_of_the_hand_written_program(self) -> None:
         for name in ["excitable", "cyclic"]:
-            with self.subTest(name=name), tempfile.NamedTemporaryFile("w", suffix=".json") as config:
-                json.dump({"type": name, name: {"states": 3}}, config)
-                config.flush()
-                dump = _run([_sat_synth_cpp(), "--config", config.name, "--dump-dataset", "--quiet"]).stdout
+            with self.subTest(name=name), tempfile.NamedTemporaryFile("w", suffix=".json") as dataset_file:
+                json.dump({"type": name, name: {"states": 3}}, dataset_file)
+                dataset_file.flush()
+                dump = _run([_sat_synth_cpp(), "--config", dataset_file.name, "--dump-dataset", "--quiet"]).stdout
                 program = self.build("--dataset", name, "--states", "3", "-", stdin=dump)
                 # An exact DNF of these 19683 Examples would be far longer.
                 self.assertLessEqual(_required_instructions(program), 100)
-                self.assert_passes_assume(program, ["--config", config.name])
+                self.assert_passes_assume(program, ["--config", dataset_file.name])
 
     def test_a_dataset_without_a_hand_written_program_gets_a_dnf(self) -> None:
         program = self.build("--dataset", "adder", "-", stdin=_dump("adder"))

@@ -51,7 +51,7 @@ jobs:
       - name: Test
         run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure
 
-      - name: Test the assumption builder
+      - name: Test the reference-program builder
         env:
           SAT_SYNTH_CPP: build/${{ matrix.preset }}/sat_synth_cpp
         run: python3 -m unittest test_build_assumptions

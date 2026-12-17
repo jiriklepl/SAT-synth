@@ -88,7 +88,7 @@ TEST_CASE("program BLIF emission matches supported logic gates") {
     REQUIRE_THROWS(emit_program_blif(emitted, duplicate_and, 1));
 }
 
-TEST_CASE("Dataset BLIF export emits truth table and rejects don't-cares") {
+TEST_CASE("Dataset BLIF export lists the Examples whose Output is true and rejects Don't-cares") {
     std::vector<Example> examples = {
         make_example("00", "0"),
         make_example("01", "1"),

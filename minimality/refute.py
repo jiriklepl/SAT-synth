@@ -65,7 +65,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     encode.add_dataset_arguments(ap)
     ap.add_argument("--sizes", required=True, type=parse_sizes, help="lengths, e.g. 1-5 or 8")
-    ap.add_argument("--cube-from", type=int, default=None, help="split sizes from this one on into cubes")
+    ap.add_argument("--cube-from", type=int, default=None, help="split lengths from this one on into cubes")
     ap.add_argument("--cube-gates", default="0", help="instructions to split on, comma separated (default: 0)")
     ap.add_argument("--solver", required=True, help="solver command; the CNF path is appended")
     ap.add_argument("--jobs", type=int, default=1, help="solver processes to run at once")

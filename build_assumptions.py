@@ -601,20 +601,20 @@ def _computes(lines: Sequence[str], by_input: dict[tuple[bool, ...], IOList]) ->
     """Whether the program gets every Example right that has an Output value which is not a Don't-care.
 
     The program runs on all Examples at once: bit t of a word is the value on the t-th Example."""
-    rows = list(by_input.items())
+    examples = list(by_input.items())
 
     def word(bits: Iterable[bool]) -> int:
         return int("".join("1" if bit else "0" for bit in bits)[::-1] or "0", 2)
 
-    num_inputs = len(rows[0][0]) if rows else 0
-    values = {"1": word(True for _ in rows)}
-    values.update({f"I{idx}": word(inputs[idx] for inputs, _ in rows) for idx in range(num_inputs)})
+    num_inputs = len(examples[0][0]) if examples else 0
+    values = {"1": word(True for _ in examples)}
+    values.update({f"I{idx}": word(inputs[idx] for inputs, _ in examples) for idx in range(num_inputs)})
     for line in lines:
         lhs, rhs = line.split(": ", 1)
         if lhs.startswith("OUT"):
             out_idx = int(lhs[3:])
-            expected = word(outputs[out_idx] is True for _, outputs in rows)
-            cares = word(outputs[out_idx] is not None for _, outputs in rows)
+            expected = word(outputs[out_idx] is True for _, outputs in examples)
+            cares = word(outputs[out_idx] is not None for _, outputs in examples)
             if (values[rhs] ^ expected) & cares:
                 return False
             continue

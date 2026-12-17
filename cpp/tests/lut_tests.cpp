@@ -79,9 +79,9 @@ Program full_adder() {
             .outputs = {5, 8}};
 }
 
-Dataset adder_config(int instructions) {
+Dataset adder_dataset(int instruction_budget) {
     Dataset dataset = build_dataset_from_json(default_dataset_json("adder"));
-    dataset.instruction_budget = instructions;
+    dataset.instruction_budget = instruction_budget;
     return dataset;
 }
 
@@ -258,7 +258,7 @@ TEST_CASE("programs with lookup tables are parsed, printed, validated and evalua
     REQUIRE(parse_instruction(" LUT3( 150 , I0,I1 , T0 ) ", 2, 1) == lut(150, 1, 2, 3));
 
     // Sum and carry of the built-in adder, and of the five-gate adder.
-    const Dataset adder = adder_config(2);
+    const Dataset adder = adder_dataset(2);
     REQUIRE(verify_program(program, adder.examples, 3, 2).empty());
     REQUIRE(computes(program, truth_table(full_adder(), 3), 3));
     REQUIRE_FALSE(computes({.instrs = {lut(0x96, 1, 2, 3), lut(0xe9, 1, 2, 3)}, .outputs = {4, 5}},
@@ -512,13 +512,13 @@ TEST_CASE("the solver synthesizes lookup tables only when asked to") {
     lut_options.lut3 = true;
 
     // A full adder is two lookup tables, and not one.
-    const SolveResult adder = solve_dataset(adder_config(2), lut_options);
+    const SolveResult adder = solve_dataset(adder_dataset(2), lut_options);
     REQUIRE(adder.status == SolveStatus::Sat);
     REQUIRE(adder.mismatch_count == 0);
     REQUIRE(adder.program->instrs.size() == 2);
     REQUIRE(has_lut(*adder.program));
-    REQUIRE(solve_dataset(adder_config(1), lut_options).status == SolveStatus::Unsat);
-    REQUIRE(solve_dataset(adder_config(2), SolveOptions{}).status == SolveStatus::Unsat);
+    REQUIRE(solve_dataset(adder_dataset(1), lut_options).status == SolveStatus::Unsat);
+    REQUIRE(solve_dataset(adder_dataset(2), SolveOptions{}).status == SolveStatus::Unsat);
 
     for (int variant = 0; variant < 5; ++variant) {
         SolveOptions options = lut_options;
@@ -529,7 +529,7 @@ TEST_CASE("the solver synthesizes lookup tables only when asked to") {
         options.cegis = variant == 4;
         options.cegis_initial_size = 1;
         INFO("variant " << variant);
-        const SolveResult result = solve_dataset(adder_config(3), options);
+        const SolveResult result = solve_dataset(adder_dataset(3), options);
         REQUIRE(result.status == SolveStatus::Sat);
         REQUIRE(result.mismatch_count == 0);
         REQUIRE(computes(*result.program, truth_table(full_adder(), 3), 3));
@@ -566,22 +566,22 @@ TEST_CASE("assumptions take lookup tables only for a lookup-table program") {
     options.lut3 = true;
     // The whole program: checked without the solver.
     options.assumptions = parse(adder, tables);
-    REQUIRE(solve_dataset(adder_config(2), options).status == SolveStatus::Sat);
+    REQUIRE(solve_dataset(adder_dataset(2), options).status == SolveStatus::Sat);
     options.assumptions = parse("T0: LUT3(0x96, I0, I1, I2)\nT1: LUT3(0xe9, I0, I1, I2)\nOUT0: T0\nOUT1: T1\n", tables);
-    REQUIRE(solve_dataset(adder_config(2), options).status == SolveStatus::Unsat);
+    REQUIRE(solve_dataset(adder_dataset(2), options).status == SolveStatus::Unsat);
     // A part of the program: the solver finds the rest, whatever order the assumption names the operands in.
     options.assumptions = parse("T1: LUT3(0x96, I2, I0, I1)\n", tables);
-    const SolveResult completed = solve_dataset(adder_config(2), options);
+    const SolveResult completed = solve_dataset(adder_dataset(2), options);
     REQUIRE(completed.status == SolveStatus::Sat);
     REQUIRE(completed.mismatch_count == 0);
     options.assumptions = parse("T1: LUT3(0x97, I2, I0, I1)\nT0: LUT3(0x17, I2, I0, I1)\n", tables);
-    REQUIRE(solve_dataset(adder_config(2), options).status == SolveStatus::Unsat);
+    REQUIRE(solve_dataset(adder_dataset(2), options).status == SolveStatus::Unsat);
 
     // Equal operands are nothing special to a lookup table.
     const ProgramShape small{.num_inputs = 3, .num_outputs = 2, .program_length = 3, .lut3 = true};
     options.assumptions =
         parse("T0: LUT3(0x96, I0, I1, I2)\nT1: LUT3(0xe8, I0, I1, I2)\nT2: AND(T0, T0)\nOUT0: T2\nOUT1: T1\n", small);
-    REQUIRE(solve_dataset(adder_config(3), options).status == SolveStatus::Sat);
+    REQUIRE(solve_dataset(adder_dataset(3), options).status == SolveStatus::Sat);
 }
 
 TEST_CASE("post-processing rewrites a program into lookup tables only when asked to") {
@@ -656,7 +656,7 @@ TEST_CASE("symbolic verifier agrees with native verification on lookup-table pro
             REQUIRE(wrong == !verifier.find_counterexamples(program, 1).empty());
         }
     }
-    const Dataset adder = adder_config(2);
+    const Dataset adder = adder_dataset(2);
     SymbolicVerifier verifier(adder.quantified);
     REQUIRE(verifier.find_counterexamples({.instrs = {lut(0x96, 1, 2, 3), lut(0xe8, 1, 2, 3)}, .outputs = {4, 5}})
                 .empty());
@@ -680,7 +680,7 @@ TEST_CASE("the command line keeps lookup tables behind --lut3") {
     REQUIRE(tables.returncode == 0);
     REQUIRE(tables.out.find("LUT3(") != std::string::npos);
     const Program program = parse_program(tables.out, 3, 2);
-    REQUIRE(verify_program(program, adder_config(2).examples, 3, 2).empty());
+    REQUIRE(verify_program(program, adder_dataset(2).examples, 3, 2).empty());
 
     // Five two-input gates, and no lookup table unless it is asked for.
     const CliRun gates = run({"--dataset", "adder", "--instructions", "5", "--quiet"});
@@ -703,7 +703,7 @@ TEST_CASE("the command line keeps lookup tables behind --lut3") {
     REQUIRE(spelled.returncode == 0);
     REQUIRE(spelled.out.find("LUT3(a ^ b ^ c, I0, I1, I2)") != std::string::npos);
     REQUIRE(spelled.out.find("0x") == std::string::npos);
-    REQUIRE(verify_program(parse_program(spelled.out, 3, 2), adder_config(2).examples, 3, 2).empty());
+    REQUIRE(verify_program(parse_program(spelled.out, 3, 2), adder_dataset(2).examples, 3, 2).empty());
     REQUIRE(run(check_tables, spelled.out).returncode == 0);
     REQUIRE(run(check, spelled.out).returncode == 2);
     // Without lookup tables there is nothing to spell.

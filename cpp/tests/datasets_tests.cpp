@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-void require_throws_message(const nlohmann::json &config, const std::string &message) {
+void require_throws_message(const nlohmann::json &dataset_json, const std::string &message) {
     try {
-        (void)build_dataset_from_json(config);
+        (void)build_dataset_from_json(dataset_json);
     } catch (const std::exception &exc) {
         REQUIRE(std::string(exc.what()) == message);
         return;
@@ -56,9 +56,9 @@ TEST_CASE("loading rejects unknown Datasets") {
 
 TEST_CASE("max_examples does not sample a dataset") {
     // Large domains are checked symbolically instead, so every dataset keeps its whole domain.
-    nlohmann::json life_config = default_dataset_json("life");
-    life_config["life"] = {{"max_examples", 4}, {"seed", 0}};
-    const Dataset life = build_dataset_from_json(life_config);
+    nlohmann::json life_selector = default_dataset_json("life");
+    life_selector["life"] = {{"max_examples", 4}, {"seed", 0}};
+    const Dataset life = build_dataset_from_json(life_selector);
     REQUIRE(life.examples.size() == 512);
 }
 
@@ -160,7 +160,7 @@ TEST_CASE("Quantified specifications and their parameter constraints are evaluat
 }
 
 TEST_CASE("expression parser and native evaluator cover all operators and built-in functions") {
-    nlohmann::json spec = {
+    nlohmann::json definition = {
         {"params",
          {
              {"flag", {{"default", true}, {"path", {"custom.flag", "fallback.flag"}}}},
@@ -206,7 +206,7 @@ TEST_CASE("expression parser and native evaluator cover all operators and built-
          }},
     };
 
-    const Dataset dataset = build_dataset_from_json(spec);
+    const Dataset dataset = build_dataset_from_json(definition);
     REQUIRE(dataset.instruction_budget == 4);
     REQUIRE(dataset.num_inputs == 4);
     REQUIRE(dataset.num_outputs == 12);
@@ -342,7 +342,7 @@ TEST_CASE("dataset expressions use wrapping 64-bit arithmetic with total shifts"
         "(0 - 9223372036854775807 - 1) % (0 - 1) == 0",
         "7 / (0 - 2) == 0 - 3 && 7 % (0 - 2) == 1",
     };
-    nlohmann::json spec = {
+    nlohmann::json definition = {
         {"instructions", 1},
         {"num_inputs", 1},
         {"num_outputs", truths.size()},
@@ -350,9 +350,9 @@ TEST_CASE("dataset expressions use wrapping 64-bit arithmetic with total shifts"
         {"inputs", {"bit(a)"}},
         {"outputs", nlohmann::json::array()},
     };
-    for (const std::string &truth : truths) spec["outputs"].push_back("bit(" + truth + ")");
+    for (const std::string &truth : truths) definition["outputs"].push_back("bit(" + truth + ")");
 
-    const Dataset dataset = build_dataset_from_json(spec);
+    const Dataset dataset = build_dataset_from_json(definition);
     REQUIRE(dataset.examples.size() == 2);
     for (const Example &example : dataset.examples) {
         for (std::size_t idx = 0; idx < truths.size(); ++idx) {
@@ -364,7 +364,7 @@ TEST_CASE("dataset expressions use wrapping 64-bit arithmetic with total shifts"
 
 TEST_CASE("bits() wider than a scalar repeats the sign bit") {
     const std::size_t width = 70;
-    nlohmann::json spec = {
+    nlohmann::json definition = {
         {"instructions", 1},
         {"num_inputs", 1},
         {"num_outputs", 2 * width},
@@ -372,7 +372,7 @@ TEST_CASE("bits() wider than a scalar repeats the sign bit") {
         {"inputs", {"bit(a)"}},
         {"outputs", {"bits(1, 70)", "bits(0 - 2, 70)"}},
     };
-    const Dataset dataset = build_dataset_from_json(spec);
+    const Dataset dataset = build_dataset_from_json(definition);
     for (const Example &example : dataset.examples) {
         for (std::size_t bit = 0; bit < width; ++bit) {
             REQUIRE(example.output(bit) == (bit == 0));
@@ -382,7 +382,7 @@ TEST_CASE("bits() wider than a scalar repeats the sign bit") {
 }
 
 TEST_CASE("Quantified specifications reject integers that do not fit and negative tuple sizes") {
-    nlohmann::json spec = {
+    nlohmann::json definition = {
         {"instructions", 1},
         {"num_inputs", 1},
         {"num_outputs", 1},
@@ -390,12 +390,13 @@ TEST_CASE("Quantified specifications reject integers that do not fit and negativ
         {"inputs", {"bit(a)"}},
         {"outputs", {"bit(a == 9223372036854775808)"}},
     };
-    require_throws_message(spec, "Integer literal out of range in expression: bit(a == 9223372036854775808)");
+    require_throws_message(definition, "Integer literal out of range in expression: bit(a == 9223372036854775808)");
 
-    spec["outputs"] = {"bit(a)"};
-    spec["forall"] = nlohmann::json::array({nlohmann::json{{"var", "cells"}, {"tuple", {{"size", "0 - 1"}, {"range", {0, 2}}}}}});
-    spec["inputs"] = {"state_bits(cells, 1)"};
-    require_throws_message(spec, "Tuple size must be non-negative for variable: cells");
+    definition["outputs"] = {"bit(a)"};
+    definition["forall"] =
+        nlohmann::json::array({nlohmann::json{{"var", "cells"}, {"tuple", {{"size", "0 - 1"}, {"range", {0, 2}}}}}});
+    definition["inputs"] = {"state_bits(cells, 1)"};
+    require_throws_message(definition, "Tuple size must be non-negative for variable: cells");
 }
 
 TEST_CASE("make_example reads bit strings from left to right") {

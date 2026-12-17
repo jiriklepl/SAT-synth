@@ -207,7 +207,7 @@ Each round derives single-step rewrites (*candidates*) of the programs in the be
 
 `--post-process-beam-candidates` caps the candidates kept per generator and beam state, and `--generator-timeout` caps the time each generator spends per beam state.
 
-Generators only guarantee that a candidate is correct on the example basis. For Materialized Datasets that is every Example. For Quantified specifications that are solved symbolically, the basis is the CEGIS basis plus 4096 sampled Examples, and the search proves candidates with the symbolic verifier best first and only until the beam is full; counterexamples of rejected candidates join the basis.
+Generators only guarantee that a candidate is correct on the example basis. For a Materialized Dataset that is every Example. For a Dataset that is not Materialized, the basis is the CEGIS basis plus 4096 sampled Examples, and the search proves candidates with the symbolic verifier best first and only until the beam is full; counterexamples of rejected candidates join the basis.
 
 ### Candidate generators
 
@@ -317,7 +317,7 @@ ctest --test-dir build/debug --output-on-failure
 
 By default, CTest runs the native Catch2 test suite (`cpp_unit_tests`), which includes unit tests for all modules as well as end-to-end CLI integration tests (`cpp/tests/integration_tests.cpp`).
 
-The only Python left in the repository is the assumption builder, which has its own standard-library tests. They run `sat_synth_cpp` (`$SAT_SYNTH_CPP`, or else the first build under `build/`), so build it first:
+`build_assumptions.py`, the reference-program builder in the repository root, has its own standard-library tests. They run `sat_synth_cpp` (`$SAT_SYNTH_CPP`, or else the first build under `build/`), so build it first:
 
 ```bash
 python3 -m unittest test_build_assumptions
