@@ -172,9 +172,9 @@ TEST_CASE("source parsing tells malformed indices from indices out of range") {
     REQUIRE(message("I3x") == "Invalid input index in source: I3x");
     REQUIRE(message("I") == "Invalid input index in source: I");
     REQUIRE(message("I2") == "Input index out of range: I2");
-    REQUIRE(message("T") == "Invalid temporary index in source: T");
-    REQUIRE(message("T5") == "Temporary index out of range: T5");
-    REQUIRE(message("T-1") == "Temporary index out of range: T-1");
+    REQUIRE(message("T") == "Invalid instruction index in source: T");
+    REQUIRE(message("T5") == "Instruction index out of range: T5");
+    REQUIRE(message("T-1") == "Instruction index out of range: T-1");
 }
 
 TEST_CASE("a gate is evaluated without its unused third operand") {

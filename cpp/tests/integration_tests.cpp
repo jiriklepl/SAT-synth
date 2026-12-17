@@ -429,6 +429,19 @@ TEST_CASE("CLI dataset listing and dumping") {
     }
 }
 
+TEST_CASE("CLI refuses to export a quantified Dataset too large to unroll") {
+    const json dataset = json::parse(R"json({
+        "num_inputs": 3, "num_outputs": 1, "instructions": 2,
+        "forall": [{"var": "x", "range": [0, 8]}],
+        "inputs": ["bits(x, 3)"], "outputs": ["bit(x == 0)"]
+    })json");
+    const CliRunResult res = invoke_cli_config(dataset, {"--dump-dataset", "--max-materialized-examples", "4"});
+    INFO("stderr=" << res.stderr_text);
+    REQUIRE(res.returncode != 0);
+    REQUIRE(res.stderr_text.contains(
+        "the quantified dataset has 8 examples, which exceeds --max-materialized-examples (4)"));
+}
+
 TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
     const json xor1 = make_xor_config(1);
 

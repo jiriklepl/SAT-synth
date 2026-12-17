@@ -125,7 +125,7 @@ int parse_source(std::string_view text, int num_inputs, std::optional<int> max_p
     if (tok == "1") return kSourceConstantOne;
     if (tok.starts_with('I')) return input_source(parse_source_index(tok, "input", num_inputs));
     if (tok.starts_with('T')) {
-        return temp_source(parse_source_index(tok, "temporary", max_program_length), num_inputs);
+        return temp_source(parse_source_index(tok, "instruction", max_program_length), num_inputs);
     }
     throw std::runtime_error(std::format("Unknown source argument: {}", tok));
 }

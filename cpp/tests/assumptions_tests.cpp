@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <exception>
 #include <sstream>
 #include <string>
 
@@ -11,6 +12,15 @@ namespace {
 Assumptions parse_text(const std::string &text, const ProgramShape &shape) {
     std::istringstream input(text);
     return parse_assumptions(input, shape);
+}
+
+std::string parse_error(const std::string &text, const ProgramShape &shape) {
+    try {
+        (void)parse_text(text, shape);
+    } catch (const std::exception &error) {
+        return error.what();
+    }
+    return "";
 }
 
 }  // namespace
@@ -43,6 +53,11 @@ TEST_CASE("assumption parser rejects malformed assumptions") {
     REQUIRE_THROWS(parse_text("OUT9: T0\n", shape));
     REQUIRE_THROWS(parse_text("OUT0: BAD\n", shape));
     REQUIRE_THROWS(parse_text("T0: XOR(I0)\n", shape));
+}
+
+TEST_CASE("assumption parser names an instruction index out of range") {
+    const ProgramShape shape{2, 1, 1};
+    REQUIRE(parse_error("T9: XOR(I0, I1)\n", shape) == "Instruction index out of range in assumption: T9");
 }
 
 TEST_CASE("assumption constraints can make a candidate SAT or UNSAT") {

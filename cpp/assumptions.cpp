@@ -38,7 +38,7 @@ InstructionAssumption parse_instruction_assumption(std::string_view lhs, std::st
                                                    const ProgramShape &shape) {
     const int instr_idx = parse_index(kInstructionPrefix, lhs);
     if (instr_idx < 0 || instr_idx >= shape.program_length) {
-        throw std::runtime_error(std::format("Temporary index out of range in assumption: {}", lhs));
+        throw std::runtime_error(std::format("Instruction index out of range in assumption: {}", lhs));
     }
     Instruction instr;
     try {
