@@ -1,4 +1,14 @@
 #!/usr/bin/env python3
+"""Build a Reference program for a Dataset, in the `--assume` format of sat_synth_cpp.
+
+    sat_synth_cpp --dataset life --dump-dataset | build_assumptions.py --dataset life - > life.assume
+    build_assumptions.py --dataset cyclic > cyclic.assume
+
+The Examples come from `sat_synth_cpp --dump-dataset`, read from a file or from stdin (`-`). The program is the
+hand-written gate network of the cellular automaton dataset named by --dataset if that computes every Example, and an
+exact DNF otherwise. `excitable` and `cyclic` are not Materialized, so --dump-dataset refuses them: their gate networks
+are built from the input layout alone, and only `sat_synth_cpp --assume` checks them.
+"""
 
 from __future__ import annotations
 
@@ -7,29 +17,37 @@ import functools
 import json
 import operator
 import os
-import random
-from collections.abc import Callable, Iterable, Sequence
-from copy import deepcopy
-from dataclasses import dataclass, field
+import sys
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TextIO
 
 IOList = list[bool | None]
 Example = dict[str, IOList]
 
-DEFAULT_PROGRAM_LENGTH = 16
-DEFAULT_MAX_MATERIALIZED_EXAMPLES = 65536
-DEFAULT_BASIS_SIZE = 64
+# The Datasets whose gate network depends on the number of states per cell, `<name>.states` in their JSON.
+_STATE_COUNT_DATASETS = {"excitable", "excitable-compressed", "cyclic", "cyclic-compressed"}
+
+# The Datasets too large for --dump-dataset, whose gate networks are built without their Examples.
+NOT_MATERIALIZED = {"excitable", "cyclic"}
 
 
 class Dataset(NamedTuple):
     examples: list[Example]
     num_inputs: int
     num_outputs: int
+    # The default Instruction budget.
     instructions: int
-    # False if `examples` is only a sampled basis of a domain too large to enumerate.
-    fully_materialized: bool
-    domain_size: int
+
+
+def read_dump(file: TextIO) -> Dataset:
+    """The Dataset in the JSON that `sat_synth_cpp --dump-dataset` writes."""
+    data = json.load(file)
+    examples = [{"inputs": ex["inputs"], "outputs": ex["outputs"]} for ex in data["examples"]]
+    if not examples:
+        raise ValueError("Dataset contains no examples")
+    return Dataset(examples, int(data["num_inputs"]), int(data["num_outputs"]), int(data["instructions"]))
 
 
 def _datasets_directory() -> Path:
@@ -56,7 +74,7 @@ def available_dataset_names() -> list[str]:
     return sorted(entry.stem for entry in directory.iterdir() if entry.is_file() and entry.suffix == ".json")
 
 
-def load_dataset_spec(name: str) -> dict[str, Any]:
+def _load_dataset_spec(name: str) -> dict[str, Any]:
     if not name or "/" in name or "\\" in name or ".." in name:
         raise KeyError(f"unknown dataset: {name}")
     path = _datasets_directory() / f"{name}.json"
@@ -66,773 +84,8 @@ def load_dataset_spec(name: str) -> dict[str, Any]:
         return json.load(file)
 
 
-def default_dataset_config(name: str) -> dict[str, Any]:
-    spec = load_dataset_spec(name)
-    cfg = deepcopy(spec.get("defaults", {}))
-    cfg["type"] = name
-    cfg["instructions"] = spec.get("instructions", DEFAULT_PROGRAM_LENGTH)
-    return cfg
-
-
 def _required_bits(state_count: int) -> int:
     return max(1, max(0, state_count - 1).bit_length())
-
-
-def _c_div(lhs: int, rhs: int) -> int:
-    if rhs == 0:
-        raise ValueError("Division by zero in dataset expression")
-    quotient = abs(lhs) // abs(rhs)
-    return -quotient if (lhs < 0) ^ (rhs < 0) else quotient
-
-
-def _c_mod(lhs: int, rhs: int) -> int:
-    if rhs == 0:
-        raise ValueError("Modulo by zero in dataset expression")
-    return lhs - _c_div(lhs, rhs) * rhs
-
-
-@dataclass
-class _EvalEnv:
-    scalars: dict[str, int] = field(default_factory=dict)
-    tuples: dict[str, list[int]] = field(default_factory=dict)
-
-    def copy(self) -> _EvalEnv:
-        return _EvalEnv(
-            scalars=dict(self.scalars),
-            tuples={name: list(values) for name, values in self.tuples.items()},
-        )
-
-
-class _ExprNode:
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        raise TypeError("Bit-list expression cannot be evaluated as a scalar")
-
-    def emit_bits(self, env: _EvalEnv, out: IOList) -> None:
-        out.append(self.eval_scalar(env) != 0)
-
-
-@dataclass(frozen=True)
-class _LiteralExpr(_ExprNode):
-    value: int
-
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        return self.value
-
-
-class _NullExpr(_ExprNode):
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        raise ValueError("null cannot be evaluated as a scalar")
-
-    def emit_bits(self, env: _EvalEnv, out: IOList) -> None:
-        out.append(None)
-
-
-@dataclass(frozen=True)
-class _ScalarVarExpr(_ExprNode):
-    name: str
-
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        return env.scalars[self.name]
-
-
-@dataclass(frozen=True)
-class _TupleIndexExpr(_ExprNode):
-    tuple_name: str
-    index: _ExprNode
-
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        idx = self.index.eval_scalar(env)
-        tup = env.tuples[self.tuple_name]
-        if idx < 0 or idx >= len(tup):
-            raise IndexError("Tuple index out of bounds")
-        return tup[idx]
-
-
-_UNARY_OPERATORS: dict[str, Callable[[int], int]] = {
-    "!": lambda val: int(val == 0),
-    "-": operator.neg,
-    "~": operator.invert,
-}
-
-# `&&` and `||` are not in the table: they evaluate their right operand only when it decides the result.
-_BINARY_OPERATORS: dict[str, Callable[[int, int], int]] = {
-    "+": operator.add,
-    "-": operator.sub,
-    "*": operator.mul,
-    "/": _c_div,
-    "%": _c_mod,
-    "<<": operator.lshift,
-    ">>": operator.rshift,
-    "<": lambda lhs, rhs: int(lhs < rhs),
-    "<=": lambda lhs, rhs: int(lhs <= rhs),
-    ">": lambda lhs, rhs: int(lhs > rhs),
-    ">=": lambda lhs, rhs: int(lhs >= rhs),
-    "==": lambda lhs, rhs: int(lhs == rhs),
-    "!=": lambda lhs, rhs: int(lhs != rhs),
-    "&": operator.and_,
-    "^": operator.xor,
-    "|": operator.or_,
-}
-
-
-@dataclass(frozen=True)
-class _UnaryExpr(_ExprNode):
-    op: str
-    operand: _ExprNode
-
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        return _UNARY_OPERATORS[self.op](self.operand.eval_scalar(env))
-
-
-@dataclass(frozen=True)
-class _BinaryExpr(_ExprNode):
-    op: str
-    left: _ExprNode
-    right: _ExprNode
-
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        if self.op == "&&":
-            return int(self.left.eval_scalar(env) != 0 and self.right.eval_scalar(env) != 0)
-        if self.op == "||":
-            return int(self.left.eval_scalar(env) != 0 or self.right.eval_scalar(env) != 0)
-        return _BINARY_OPERATORS[self.op](self.left.eval_scalar(env), self.right.eval_scalar(env))
-
-
-@dataclass(frozen=True)
-class _TernaryExpr(_ExprNode):
-    cond: _ExprNode
-    then_expr: _ExprNode
-    else_expr: _ExprNode
-
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        return self.then_expr.eval_scalar(env) if self.cond.eval_scalar(env) != 0 else self.else_expr.eval_scalar(env)
-
-    def emit_bits(self, env: _EvalEnv, out: IOList) -> None:
-        if self.cond.eval_scalar(env) != 0:
-            self.then_expr.emit_bits(env, out)
-        else:
-            self.else_expr.emit_bits(env, out)
-
-
-@dataclass(frozen=True)
-class _RequiredBitsExpr(_ExprNode):
-    arg: _ExprNode
-
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        return _required_bits(self.arg.eval_scalar(env))
-
-
-@dataclass(frozen=True)
-class _PopcountExpr(_ExprNode):
-    arg: _ExprNode
-
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        val = self.arg.eval_scalar(env) & 0xFFFFFFFFFFFFFFFF
-        return val.bit_count()
-
-
-@dataclass(frozen=True)
-class _CountExpr(_ExprNode):
-    tuple_name: str
-    target: _ExprNode
-    start_index: _ExprNode | None = None
-
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        tup = env.tuples[self.tuple_name]
-        target_val = self.target.eval_scalar(env)
-        start = max(0, self.start_index.eval_scalar(env)) if self.start_index is not None else 0
-        return sum(1 for item in tup[start:] if item == target_val)
-
-
-@dataclass(frozen=True)
-class _BitExpr(_ExprNode):
-    arg: _ExprNode
-
-    def eval_scalar(self, env: _EvalEnv) -> int:
-        return int(self.arg.eval_scalar(env) != 0)
-
-    def emit_bits(self, env: _EvalEnv, out: IOList) -> None:
-        out.append(self.arg.eval_scalar(env) != 0)
-
-
-def _push_bits(out: IOList, value: int, width: int) -> None:
-    if width < 0:
-        raise ValueError("bits() width must be non-negative")
-    for bit in range(width):
-        out.append(((value >> bit) & 1) != 0)
-
-
-@dataclass(frozen=True)
-class _BitsExpr(_ExprNode):
-    value: _ExprNode
-    width: _ExprNode
-
-    def emit_bits(self, env: _EvalEnv, out: IOList) -> None:
-        _push_bits(out, self.value.eval_scalar(env), self.width.eval_scalar(env))
-
-
-@dataclass(frozen=True)
-class _StateBitsExpr(_ExprNode):
-    tuple_name: str
-    width: _ExprNode
-
-    def emit_bits(self, env: _EvalEnv, out: IOList) -> None:
-        w = self.width.eval_scalar(env)
-        for state in env.tuples[self.tuple_name]:
-            _push_bits(out, state, w)
-
-
-# The binary operators with the precedence of C, from the loosest level to the tightest, as `kBinaryTokens` in
-# cpp/datasets.cpp. Each operator comes with a longer token that must not match it (`|` is not the start of `||`).
-_BINARY_LEVELS: list[list[tuple[str, str]]] = [
-    [("||", "")],
-    [("&&", "")],
-    [("|", "||")],
-    [("^", "")],
-    [("&", "&&")],
-    [("==", ""), ("!=", "")],
-    [("<=", ""), (">=", ""), ("<", "<<"), (">", ">>")],
-    [("<<", ""), (">>", "")],
-    [("+", ""), ("-", "")],
-    [("*", ""), ("/", ""), ("%", "")],
-]
-
-# The built-in functions of one scalar argument.
-_SCALAR_FUNCTIONS: dict[str, Callable[[_ExprNode], _ExprNode]] = {
-    "required_bits": _RequiredBitsExpr,
-    "popcount": _PopcountExpr,
-    "bit": _BitExpr,
-}
-
-
-class _ExprParser:
-    def __init__(
-        self,
-        source: str,
-        resolve_var: Callable[[str], str],
-        resolve_tuple: Callable[[str], str],
-    ) -> None:
-        self._source = source
-        self._pos = 0
-        self._resolve_var = resolve_var
-        self._resolve_tuple = resolve_tuple
-
-    def parse(self) -> _ExprNode:
-        result = self._parse_ternary()
-        self._skip_ws()
-        if self._pos != len(self._source):
-            raise ValueError(f"Unexpected trailing characters in expression: {self._source}")
-        return result
-
-    def _skip_ws(self) -> None:
-        while self._pos < len(self._source) and self._source[self._pos].isspace():
-            self._pos += 1
-
-    def _match(self, token: str, longer: str = "") -> bool:
-        self._skip_ws()
-        if longer and self._source.startswith(longer, self._pos):
-            return False
-        if self._source.startswith(token, self._pos):
-            self._pos += len(token)
-            return True
-        return False
-
-    def _expect(self, token: str) -> None:
-        if not self._match(token):
-            raise ValueError(f"Expected '{token}' in expression: {self._source}")
-
-    def _parse_identifier(self) -> str:
-        self._skip_ws()
-        start = self._pos
-        while self._pos < len(self._source) and (
-            self._source[self._pos].isalnum() or self._source[self._pos] == "_"
-        ):
-            self._pos += 1
-        if self._pos == start:
-            raise ValueError(f"Expected identifier in expression: {self._source}")
-        return self._source[start : self._pos]
-
-    def _parse_ternary(self) -> _ExprNode:
-        expr = self._parse_binary(0)
-        if self._match("?"):
-            then_expr = self._parse_ternary()
-            self._expect(":")
-            else_expr = self._parse_ternary()
-            return _TernaryExpr(expr, then_expr, else_expr)
-        return expr
-
-    def _match_binary(self, level: int) -> str | None:
-        return next((op for op, longer in _BINARY_LEVELS[level] if self._match(op, longer)), None)
-
-    # A left-associative chain of the binary operators of `level` over operands of the tighter levels.
-    def _parse_binary(self, level: int) -> _ExprNode:
-        if level == len(_BINARY_LEVELS):
-            return self._parse_unary()
-        lhs = self._parse_binary(level + 1)
-        while (op := self._match_binary(level)) is not None:
-            lhs = _BinaryExpr(op, lhs, self._parse_binary(level + 1))
-        return lhs
-
-    def _parse_unary(self) -> _ExprNode:
-        if self._match("!", "!="):
-            return _UnaryExpr("!", self._parse_unary())
-        if self._match("-"):
-            return _UnaryExpr("-", self._parse_unary())
-        if self._match("+"):
-            return self._parse_unary()
-        if self._match("~"):
-            return _UnaryExpr("~", self._parse_unary())
-        return self._parse_primary()
-
-    def _parse_primary(self) -> _ExprNode:
-        self._skip_ws()
-        if self._match("("):
-            inner = self._parse_ternary()
-            self._expect(")")
-            return inner
-        if self._pos < len(self._source) and self._source[self._pos].isdigit():
-            start = self._pos
-            while self._pos < len(self._source) and self._source[self._pos].isdigit():
-                self._pos += 1
-            return _LiteralExpr(int(self._source[start : self._pos]))
-
-        ident = self._parse_identifier()
-        if ident == "true":
-            return _LiteralExpr(1)
-        if ident == "false":
-            return _LiteralExpr(0)
-        if ident == "null":
-            return _NullExpr()
-
-        if self._match("("):
-            if ident in _SCALAR_FUNCTIONS:
-                arg = self._parse_ternary()
-                self._expect(")")
-                return _SCALAR_FUNCTIONS[ident](arg)
-            if ident == "bits":
-                val = self._parse_ternary()
-                self._expect(",")
-                width = self._parse_ternary()
-                self._expect(")")
-                return _BitsExpr(val, width)
-            if ident == "state_bits":
-                tuple_name = self._parse_identifier()
-                self._expect(",")
-                width = self._parse_ternary()
-                self._expect(")")
-                return _StateBitsExpr(self._resolve_tuple(tuple_name), width)
-            if ident == "count":
-                tuple_name = self._parse_identifier()
-                self._expect(",")
-                target = self._parse_ternary()
-                start_index: _ExprNode | None = None
-                if self._match(","):
-                    start_index = self._parse_ternary()
-                self._expect(")")
-                return _CountExpr(self._resolve_tuple(tuple_name), target, start_index)
-            raise ValueError(f"Unknown function '{ident}' in dataset expression")
-
-        if self._match("["):
-            idx = self._parse_ternary()
-            self._expect("]")
-            return _TupleIndexExpr(self._resolve_tuple(ident), idx)
-
-        return _ScalarVarExpr(self._resolve_var(ident))
-
-
-def _lookup_dotted_path(cfg: dict[str, Any], dotted_path: str) -> Any:
-    curr: Any = cfg
-    for key in dotted_path.split("."):
-        if not isinstance(curr, dict) or key not in curr or curr[key] is None:
-            return None
-        curr = curr[key]
-    return curr
-
-
-def _read_param_value(runtime_cfg: dict[str, Any], param_def: dict[str, Any]) -> int:
-    default_val = param_def["default"]
-    found = None
-    path_spec = param_def.get("path")
-    if isinstance(path_spec, str):
-        found = _lookup_dotted_path(runtime_cfg, path_spec)
-    elif isinstance(path_spec, list):
-        for candidate in path_spec:
-            found = _lookup_dotted_path(runtime_cfg, str(candidate))
-            if found is not None:
-                break
-    target = default_val if found is None else found
-    if isinstance(default_val, bool):
-        return 1 if bool(target) else 0
-    return int(target)
-
-
-@dataclass(frozen=True)
-class _RangeQuantifier:
-    var: str
-    start: int
-    end: int
-
-
-@dataclass(frozen=True)
-class _ValuesQuantifier:
-    var: str
-    values: list[int]
-
-
-@dataclass(frozen=True)
-class _TupleQuantifier:
-    var: str
-    size: int
-    start: int
-    end: int
-
-
-_Quantifier = _RangeQuantifier | _ValuesQuantifier | _TupleQuantifier
-
-
-@dataclass
-class _CompiledDatasetSpec:
-    env: _EvalEnv
-    num_inputs: int
-    num_outputs: int
-    instructions: int
-    domain_size: int
-    quantifiers: list[_Quantifier]
-    row_lets: list[tuple[str, _ExprNode]]
-    where: _ExprNode | None
-    inputs: list[_ExprNode]
-    outputs: list[_ExprNode]
-
-    def evaluate_point(self, scratch: _EvalEnv) -> Example | None:
-        for name, ast in self.row_lets:
-            scratch.scalars[name] = ast.eval_scalar(scratch)
-        if self.where is not None and self.where.eval_scalar(scratch) == 0:
-            return None
-        in_bits: IOList = []
-        for ast in self.inputs:
-            ast.emit_bits(scratch, in_bits)
-        out_bits: IOList = []
-        for ast in self.outputs:
-            ast.emit_bits(scratch, out_bits)
-        if len(in_bits) != self.num_inputs or len(out_bits) != self.num_outputs:
-            raise ValueError("Example length does not match declared input/output sizes")
-        if any(bit is None for bit in in_bits):
-            raise ValueError("input values cannot be null")
-        return {
-            "inputs": [bool(bit) for bit in in_bits],
-            "outputs": [None if bit is None else bool(bit) for bit in out_bits],
-        }
-
-
-def _compile_dataset_spec(spec: dict[str, Any], runtime_cfg: dict[str, Any]) -> _CompiledDatasetSpec:
-    env = _EvalEnv()
-    for name, param_def in spec.get("params", {}).items():
-        env.scalars[name] = _read_param_value(runtime_cfg, param_def)
-
-    raw_static_lets: dict[str, str] = {
-        name: expr if isinstance(expr, str) else json.dumps(expr)
-        for name, expr in spec.get("let", {}).items()
-    }
-    compiling_static: set[str] = set()
-
-    def disallow_tuple(t: str) -> str:
-        raise ValueError(f"Tuple variable '{t}' is not available in static context")
-
-    def resolve_static_var(name: str) -> str:
-        if name in env.scalars:
-            return name
-        if name in raw_static_lets:
-            if name in compiling_static:
-                raise ValueError(f"Cyclic let definition for variable: {name}")
-            compiling_static.add(name)
-            ast = _ExprParser(raw_static_lets[name], resolve_static_var, disallow_tuple).parse()
-            env.scalars[name] = ast.eval_scalar(env)
-            compiling_static.remove(name)
-            return name
-        raise ValueError(f"Unknown variable in static dataset expression: {name}")
-
-    for name in raw_static_lets:
-        resolve_static_var(name)
-
-    def eval_static_expr(node: Any) -> int:
-        if isinstance(node, bool):
-            return 1 if node else 0
-        if isinstance(node, int):
-            return node
-        if isinstance(node, str):
-            return _ExprParser(node, resolve_static_var, disallow_tuple).parse().eval_scalar(env)
-        raise ValueError("Expected integer, boolean, or expression string in dataset config")
-
-    for constraint in spec.get("constraints", []):
-        if eval_static_expr(constraint["check"]) == 0:
-            raise ValueError(str(constraint["error"]))
-
-    num_inputs = eval_static_expr(spec["num_inputs"])
-    num_outputs = eval_static_expr(spec["num_outputs"])
-    default_instructions = (
-        eval_static_expr(spec["instructions"]) if "instructions" in spec else DEFAULT_PROGRAM_LENGTH
-    )
-    instructions = (
-        eval_static_expr(runtime_cfg["instructions"])
-        if "instructions" in runtime_cfg and runtime_cfg["instructions"] is not None
-        else default_instructions
-    )
-
-    quantifiers: list[_Quantifier] = []
-    domain_size = 1
-    for q_json in spec.get("forall", []):
-        var_name = str(q_json["var"])
-        if "range" in q_json:
-            start = eval_static_expr(q_json["range"][0])
-            end = eval_static_expr(q_json["range"][1])
-            env.scalars[var_name] = start
-            quantifiers.append(_RangeQuantifier(var_name, start, end))
-            domain_size *= max(0, end - start)
-        elif "values" in q_json:
-            values = [eval_static_expr(v) for v in q_json["values"]]
-            env.scalars[var_name] = values[0] if values else 0
-            quantifiers.append(_ValuesQuantifier(var_name, values))
-            domain_size *= len(values)
-        elif "tuple" in q_json:
-            tuple_spec = q_json["tuple"]
-            size = eval_static_expr(tuple_spec["size"])
-            start = eval_static_expr(tuple_spec["range"][0])
-            end = eval_static_expr(tuple_spec["range"][1])
-            env.tuples[var_name] = [start] * size
-            quantifiers.append(_TupleQuantifier(var_name, size, start, end))
-            domain_size *= max(0, end - start) ** size
-        else:
-            raise ValueError(f"Unsupported quantifier specification for variable: {var_name}")
-
-    if "sample_section" in spec:
-        section = str(spec["sample_section"])
-        section_cfg = runtime_cfg.get(section)
-        if isinstance(section_cfg, dict) and "max_examples" in section_cfg and section_cfg["max_examples"] is not None:
-            max_examples = int(section_cfg["max_examples"])
-            if max_examples < domain_size:
-                if max_examples <= 0:
-                    raise ValueError(f"{section}.max_examples must be positive")
-                raise ValueError(f"{section}.max_examples sampling is not supported")
-
-    raw_row_lets: dict[str, str] = {
-        name: expr if isinstance(expr, str) else json.dumps(expr)
-        for name, expr in spec.get("let_row", {}).items()
-    }
-    compiling_row: set[str] = set()
-    row_lets: list[tuple[str, _ExprNode]] = []
-
-    def resolve_tuple_var(name: str) -> str:
-        if name in env.tuples:
-            return name
-        raise ValueError(f"Unknown tuple variable in dataset expression: {name}")
-
-    def resolve_row_var(name: str) -> str:
-        if name in env.scalars:
-            return name
-        if name in raw_row_lets:
-            if name in compiling_row:
-                raise ValueError(f"Cyclic let_row definition for variable: {name}")
-            compiling_row.add(name)
-            ast = _ExprParser(raw_row_lets[name], resolve_row_var, resolve_tuple_var).parse()
-            env.scalars[name] = 0
-            row_lets.append((name, ast))
-            compiling_row.remove(name)
-            return name
-        raise ValueError(f"Unknown variable in dataset expression: {name}")
-
-    for name in raw_row_lets:
-        resolve_row_var(name)
-
-    def compile_row_expr(node: Any) -> _ExprNode:
-        text = node if isinstance(node, str) else json.dumps(node)
-        return _ExprParser(text, resolve_row_var, resolve_tuple_var).parse()
-
-    where_expr = compile_row_expr(spec["where"]) if "where" in spec else None
-    input_exprs = [compile_row_expr(item) for item in spec["inputs"]]
-    output_exprs = [compile_row_expr(item) for item in spec["outputs"]]
-
-    return _CompiledDatasetSpec(
-        env=env,
-        num_inputs=num_inputs,
-        num_outputs=num_outputs,
-        instructions=instructions,
-        domain_size=domain_size,
-        quantifiers=quantifiers,
-        row_lets=row_lets,
-        where=where_expr,
-        inputs=input_exprs,
-        outputs=output_exprs,
-    )
-
-
-def _for_each_point(spec: _CompiledDatasetSpec, scratch: _EvalEnv, visit: Callable[[_EvalEnv], None]) -> None:
-    def run(q_idx: int) -> None:
-        if q_idx == len(spec.quantifiers):
-            visit(scratch)
-            return
-        q = spec.quantifiers[q_idx]
-        if isinstance(q, _RangeQuantifier):
-            for val in range(q.start, q.end):
-                scratch.scalars[q.var] = val
-                run(q_idx + 1)
-        elif isinstance(q, _ValuesQuantifier):
-            for val in q.values:
-                scratch.scalars[q.var] = val
-                run(q_idx + 1)
-        else:
-            tup = scratch.tuples[q.var]
-
-            def fill(cell: int) -> None:
-                if cell == q.size:
-                    run(q_idx + 1)
-                    return
-                for val in range(q.start, q.end):
-                    tup[cell] = val
-                    fill(cell + 1)
-
-            fill(0)
-
-    run(0)
-
-
-def _assign_corner(spec: _CompiledDatasetSpec, env: _EvalEnv, high: bool) -> None:
-    for q in spec.quantifiers:
-        if isinstance(q, _RangeQuantifier):
-            env.scalars[q.var] = max(q.start, q.end - 1) if high else q.start
-        elif isinstance(q, _ValuesQuantifier):
-            if q.values:
-                env.scalars[q.var] = q.values[-1] if high else q.values[0]
-        else:
-            val = max(q.start, q.end - 1) if high else q.start
-            env.tuples[q.var] = [val] * q.size
-
-
-def _seed_basis(spec: _CompiledDatasetSpec, count: int = DEFAULT_BASIS_SIZE, seed: int = 0) -> list[Example]:
-    basis: list[Example] = []
-    seen: set[tuple[bool | None, ...]] = set()
-    env = spec.env.copy()
-    target_count = max(1, count)
-
-    def add_current() -> None:
-        if len(basis) >= target_count:
-            return
-        ex = spec.evaluate_point(env)
-        if ex is None:
-            return
-        key = tuple(ex["inputs"])
-        if key not in seen:
-            seen.add(key)
-            basis.append(ex)
-
-    for high in (False, True):
-        _assign_corner(spec, env, high)
-        add_current()
-
-    for q in spec.quantifiers:
-        if isinstance(q, _RangeQuantifier):
-            low = q.start
-            high_val = max(q.start, q.end - 1)
-            for base_high in (False, True):
-                _assign_corner(spec, env, base_high)
-                env.scalars[q.var] = low if base_high else high_val
-                add_current()
-        elif isinstance(q, _ValuesQuantifier):
-            if q.values:
-                for base_high in (False, True):
-                    _assign_corner(spec, env, base_high)
-                    env.scalars[q.var] = q.values[0] if base_high else q.values[-1]
-                    add_current()
-        else:
-            low = q.start
-            high_val = max(q.start, q.end - 1)
-            for base_high in (False, True):
-                for cell in range(q.size):
-                    _assign_corner(spec, env, base_high)
-                    env.tuples[q.var][cell] = low if base_high else high_val
-                    add_current()
-
-    rng = random.Random(seed)
-    max_attempts = target_count * 64 + 256
-    for _ in range(max_attempts):
-        if len(basis) >= target_count:
-            break
-        for q in spec.quantifiers:
-            if isinstance(q, _RangeQuantifier):
-                env.scalars[q.var] = rng.randint(q.start, max(q.start, q.end - 1))
-            elif isinstance(q, _ValuesQuantifier):
-                if q.values:
-                    env.scalars[q.var] = q.values[rng.randrange(len(q.values))]
-            else:
-                hi = max(q.start, q.end - 1)
-                env.tuples[q.var] = [rng.randint(q.start, hi) for _ in range(q.size)]
-        add_current()
-
-    return basis
-
-
-def build_dataset_from_config(
-    cfg: dict[str, Any],
-    *,
-    max_materialized_examples: int = DEFAULT_MAX_MATERIALIZED_EXAMPLES,
-    basis_size: int = DEFAULT_BASIS_SIZE,
-    seed: int = 0,
-) -> Dataset:
-    if "examples" in cfg:
-        raw_examples = cfg["examples"]
-        if not raw_examples:
-            raise ValueError("Dataset contains no examples")
-        num_inputs = int(cfg["num_inputs"])
-        num_outputs = int(cfg["num_outputs"])
-        instructions = int(cfg.get("instructions", DEFAULT_PROGRAM_LENGTH))
-        examples: list[Example] = []
-        for ex in raw_examples:
-            inputs = ex["inputs"]
-            outputs = ex["outputs"]
-            if len(inputs) != num_inputs or len(outputs) != num_outputs:
-                raise ValueError("Example length does not match declared input/output sizes")
-            if any(v is None for v in inputs):
-                raise ValueError("Cannot generate assumptions for examples with input don't-cares")
-            examples.append(
-                {
-                    "inputs": [bool(v) for v in inputs],
-                    "outputs": [None if v is None else bool(v) for v in outputs],
-                }
-            )
-        return Dataset(examples, num_inputs, num_outputs, instructions, True, len(examples))
-
-    if "forall" in cfg:
-        spec_json = cfg
-    else:
-        if "type" not in cfg:
-            raise ValueError("dataset config without examples must contain a type")
-        spec_json = load_dataset_spec(str(cfg["type"]))
-
-    compiled = _compile_dataset_spec(spec_json, cfg)
-    if compiled.domain_size <= max_materialized_examples:
-        examples = []
-        scratch = compiled.env.copy()
-
-        def collect(point: _EvalEnv) -> None:
-            ex = compiled.evaluate_point(point)
-            if ex is not None:
-                examples.append(ex)
-
-        _for_each_point(compiled, scratch, collect)
-        fully_materialized = True
-    else:
-        examples = _seed_basis(compiled, basis_size, seed)
-        fully_materialized = False
-
-    if not examples:
-        raise ValueError("Dataset contains no examples")
-    return Dataset(
-        examples,
-        compiled.num_inputs,
-        compiled.num_outputs,
-        compiled.instructions,
-        fully_materialized,
-        compiled.domain_size,
-    )
 
 
 @dataclass(frozen=True)
@@ -1220,79 +473,119 @@ def _traffic_outputs(
     ]
 
 
-def _build_ca_circuit(dataset_name: str, num_inputs: int, num_outputs: int) -> tuple[list[str], int] | None:
-    """A gate network for a cellular automaton dataset of the given shape, or None if there is none."""
-    builder = ProgramBuilder(num_inputs)
-    outputs: list[Source] | None = None
-    shape = (num_inputs, num_outputs)
+class _GateNetwork(NamedTuple):
+    num_inputs: int
+    num_outputs: int
+    lines: list[str]
+    # The Length.
+    instructions: int
 
+
+# The input and output counts of the cellular automaton datasets whose layout does not depend on a state count.
+_FIXED_SHAPES = {
+    "life": (9, 1),
+    "life-compressed": (7, 1),
+    "maze": (9, 1),
+    "maze-compressed": (7, 1),
+    "brian": (18, 2),
+    "brian-compressed": (8, 2),
+    "fire": (10, 2),
+    "fire-compressed": (6, 2),
+    "wire": (18, 2),
+    "wire-compressed": (8, 2),
+    "fluid": (16, 4),
+    "critters": (4, 4),
+    "traffic": (7, 2),
+}
+
+
+def _state_count(dataset_name: str, states: int | None) -> int:
+    """`states`, or else the default number of states per cell of the Dataset."""
+    if states is not None:
+        return states
+    return int(_load_dataset_spec(dataset_name)["defaults"][dataset_name]["states"])
+
+
+def _gate_network(dataset_name: str, states: int | None = None) -> _GateNetwork | None:
+    """The gate network of a cellular automaton dataset, or None if it has none.
+
+    `states` is the number of states per cell of a Dataset in _STATE_COUNT_DATASETS (default: the Dataset's)."""
     if dataset_name == "gol":
         dataset_name = "life-compressed"
+    shape = _FIXED_SHAPES.get(dataset_name)
+    state_count = bits = 0
+    if dataset_name in _STATE_COUNT_DATASETS:
+        state_count = _state_count(dataset_name, states)
+        bits = _required_bits(state_count)
+        shape = (bits + 6, bits) if dataset_name.endswith("-compressed") else (9 * bits, bits)
+    if shape is None:
+        return None
 
-    if dataset_name == "life" and shape == (9, 1):
+    builder = ProgramBuilder(shape[0])
+    if dataset_name == "life":
         neighbors = _raw_neighbor_count(builder, bits_per_state=1, cell_count=9, counted_state=1)
         outputs = _life_outputs(builder, builder.input(0), neighbors)
-    elif dataset_name == "life-compressed" and shape == (7, 1):
+    elif dataset_name == "life-compressed":
         outputs = _life_outputs(builder, builder.input(6), _compressed_moore_count(builder))
-    elif dataset_name == "maze" and shape == (9, 1):
+    elif dataset_name == "maze":
         neighbors = _raw_neighbor_count(builder, bits_per_state=1, cell_count=9, counted_state=1)
         outputs = _maze_outputs(builder, builder.input(0), neighbors)
-    elif dataset_name == "maze-compressed" and shape == (7, 1):
+    elif dataset_name == "maze-compressed":
         outputs = _maze_outputs(builder, builder.input(6), _compressed_moore_count(builder))
-    elif dataset_name == "brian" and shape == (18, 2):
+    elif dataset_name == "brian":
         neighbors = _raw_neighbor_count(builder, bits_per_state=2, cell_count=9, counted_state=1)
         outputs = _brian_outputs(builder, _input_bits(builder, 0, 2), neighbors)
-    elif dataset_name == "brian-compressed" and shape == (8, 2):
+    elif dataset_name == "brian-compressed":
         outputs = _brian_outputs(builder, _input_bits(builder, 6, 2), _compressed_moore_count(builder))
-    elif dataset_name == "fire" and shape == (10, 2):
+    elif dataset_name == "fire":
         neighbors = _raw_neighbor_any(builder, bits_per_state=2, cell_count=5, counted_state=2)
         outputs = _fire_outputs(builder, _input_bits(builder, 0, 2), neighbors)
-    elif dataset_name == "fire-compressed" and shape == (6, 2):
+    elif dataset_name == "fire-compressed":
         outputs = _fire_outputs(builder, _input_bits(builder, 4, 2), _gt_zero(builder, _compressed_fire_count(builder)))
-    elif dataset_name == "wire" and shape == (18, 2):
+    elif dataset_name == "wire":
         neighbors = _raw_neighbor_count(builder, bits_per_state=2, cell_count=9, counted_state=2)
         outputs = _wire_outputs(builder, _input_bits(builder, 0, 2), neighbors)
-    elif dataset_name == "wire-compressed" and shape == (8, 2):
+    elif dataset_name == "wire-compressed":
         outputs = _wire_outputs(builder, _input_bits(builder, 6, 2), _compressed_moore_count(builder))
-    elif dataset_name == "excitable" and shape == (27, 3):
+    elif dataset_name == "excitable":
         outputs = _excitable_outputs(
             builder,
-            center_bits=_input_bits(builder, 0, 3),
-            has_excited_neighbor=_raw_neighbor_any(builder, bits_per_state=3, cell_count=9, counted_state=1),
-            state_count=8,
+            center_bits=_input_bits(builder, 0, bits),
+            has_excited_neighbor=_raw_neighbor_any(builder, bits_per_state=bits, cell_count=9, counted_state=1),
+            state_count=state_count,
         )
-    elif dataset_name == "excitable-compressed" and shape == (9, 3):
+    elif dataset_name == "excitable-compressed":
         outputs = _excitable_outputs(
             builder,
-            center_bits=_input_bits(builder, 6, 3),
+            center_bits=_input_bits(builder, 6, bits),
             has_excited_neighbor=_gt_zero(builder, _compressed_moore_count(builder)),
-            state_count=8,
+            state_count=state_count,
         )
-    elif dataset_name == "cyclic" and shape == (45, 5):
+    elif dataset_name == "cyclic":
         has_successor = [
-            _raw_neighbor_any(builder, bits_per_state=5, cell_count=9, counted_state=(center + 1) % 32)
-            for center in range(32)
+            _raw_neighbor_any(builder, bits_per_state=bits, cell_count=9, counted_state=(center + 1) % state_count)
+            for center in range(state_count)
         ]
         outputs = _cyclic_outputs(
             builder,
-            center_bits=_input_bits(builder, 0, 5),
+            center_bits=_input_bits(builder, 0, bits),
             successor_has_neighbor=has_successor,
-            state_count=32,
+            state_count=state_count,
         )
-    elif dataset_name == "cyclic-compressed" and shape == (11, 5):
+    elif dataset_name == "cyclic-compressed":
         outputs = _cyclic_outputs(
             builder,
-            center_bits=_input_bits(builder, 6, 5),
+            center_bits=_input_bits(builder, 6, bits),
             successor_has_neighbor=_gt_zero(builder, _compressed_moore_count(builder)),
-            state_count=32,
+            state_count=state_count,
         )
-    elif dataset_name == "fluid" and shape == (16, 4):
+    elif dataset_name == "fluid":
         # Each neighbor contributes the one particle that heads into the cell; inputs are four bits per neighbor.
         up, down, left, right = (builder.input(4 * cell + bit) for cell, bit in ((1, 0), (0, 1), (3, 2), (2, 3)))
         outputs = _fluid_outputs(builder, up, down, left, right)
-    elif dataset_name == "critters" and shape == (4, 4):
+    elif dataset_name == "critters":
         outputs = _critters_outputs(builder, _input_bits(builder, 0, 4))
-    elif dataset_name == "traffic" and shape == (7, 2):
+    else:
         outputs = _traffic_outputs(
             builder,
             builder.input(0),
@@ -1300,76 +593,37 @@ def _build_ca_circuit(dataset_name: str, num_inputs: int, num_outputs: int) -> t
             _input_bits(builder, 3, 2),
             _input_bits(builder, 5, 2),
         )
-
-    if outputs is None:
-        return None
-    return builder.program_lines(outputs)
+    return _GateNetwork(*shape, *builder.program_lines(outputs))
 
 
-def _eval_assumption_lines(lines: Sequence[str], inputs: Sequence[bool], num_outputs: int) -> list[bool]:
-    values: dict[str, bool] = {"1": True}
-    values.update({f"I{idx}": bool(value) for idx, value in enumerate(inputs)})
-    outputs: list[bool | None] = [None] * num_outputs
+_GATE_OPERATORS = {"AND": operator.and_, "OR": operator.or_, "XOR": operator.xor}
 
+
+def _computes(lines: Sequence[str], by_input: dict[tuple[bool, ...], IOList]) -> bool:
+    """Whether the program gets every Example right that has an Output value which is not a Don't-care.
+
+    The program runs on all Examples at once: bit t of a word is the value on the t-th Example."""
+    rows = list(by_input.items())
+
+    def word(bits: Iterable[bool]) -> int:
+        return int("".join("1" if bit else "0" for bit in bits)[::-1] or "0", 2)
+
+    num_inputs = len(rows[0][0]) if rows else 0
+    values = {"1": word(True for _ in rows)}
+    values.update({f"I{idx}": word(inputs[idx] for inputs, _ in rows) for idx in range(num_inputs)})
     for line in lines:
-        if not line or line.startswith("#"):
-            continue
-        lhs, rhs = [part.strip() for part in line.split(":", 1)]
+        lhs, rhs = line.split(": ", 1)
         if lhs.startswith("OUT"):
-            outputs[int(lhs[3:])] = values[rhs]
+            out_idx = int(lhs[3:])
+            expected = word(outputs[out_idx] is True for _, outputs in rows)
+            cares = word(outputs[out_idx] is not None for _, outputs in rows)
+            if (values[rhs] ^ expected) & cares:
+                return False
             continue
-        op, args_part = rhs.split("(", 1)
-        left_name, right_name = [arg.strip() for arg in args_part.rstrip(")").split(",", 1)]
-        left = values[left_name]
-        right = values[right_name]
-        if op == "AND":
-            values[lhs] = left and right
-        elif op == "OR":
-            values[lhs] = left or right
-        elif op == "XOR":
-            values[lhs] = left != right
-        else:
-            raise ValueError(f"Unexpected operator in generated assumptions: {op}")
-
-    if any(output is None for output in outputs):
-        raise ValueError("Generated assumptions did not assign every output")
-    return [bool(output) for output in outputs]
-
-
-def _maybe_circuit_assumptions(
-    dataset_name: str,
-    examples: list[Example],
-    num_inputs: int,
-    num_outputs: int,
-) -> tuple[list[str], int] | None:
-    circuit = _build_ca_circuit(dataset_name, num_inputs, num_outputs)
-    if circuit is None:
-        return None
-    lines, _ = circuit
-
-    for ex in examples:
-        inputs = ex["inputs"]
-        outputs = ex["outputs"]
-        if any(value is None for value in inputs):
-            return None
-        generated = _eval_assumption_lines(lines, [bool(value) for value in inputs], num_outputs)
-        for out_idx, expected in enumerate(outputs):
-            if expected is not None and generated[out_idx] != bool(expected):
-                return None
-    return circuit
-
-
-def _load_dataset(args: argparse.Namespace) -> Dataset:
-    if args.config:
-        with Path(args.config).open("r", encoding="utf-8") as file:
-            cfg = json.load(file)
-    else:
-        cfg = default_dataset_config(args.dataset)
-
-    dataset = build_dataset_from_config(cfg, max_materialized_examples=args.max_materialized_examples)
-    if args.instructions is not None:
-        dataset = dataset._replace(instructions=args.instructions)
-    return dataset
+        op, operands = rhs.split("(", 1)
+        left, right = operands.rstrip(")").split(", ")
+        values[lhs] = _GATE_OPERATORS[op](values[left], values[right])
+    return True
 
 
 def _check_examples(examples: list[Example], num_inputs: int, num_outputs: int) -> dict[tuple[bool, ...], IOList]:
@@ -1403,21 +657,24 @@ def build_assumption_lines(
     *,
     dataset_name: str | None = None,
     strategy: str = "circuit",
-    fully_materialized: bool = True,
+    states: int | None = None,
 ) -> tuple[list[str], int]:
+    """A Reference program for the Examples, as `--assume` lines, and its Length.
+
+    With the circuit strategy, the program is the gate network of `dataset_name` if that computes every Example, with
+    `states` states per cell where the Dataset has a state count. Otherwise it is an exact DNF."""
     if strategy not in {"circuit", "dnf"}:
         raise ValueError(f"Unknown assumption strategy: {strategy}")
-    if strategy == "circuit" and dataset_name is not None:
-        circuit = _maybe_circuit_assumptions(dataset_name, examples, num_inputs, num_outputs)
-        if circuit is not None:
-            return circuit
-    if not fully_materialized:
-        raise ValueError(
-            "Cannot synthesize exact DNF assumptions for an unmaterialized dataset; "
-            "use --strategy circuit or increase --max-materialized-examples"
-        )
-
     by_input = _check_examples(examples, num_inputs, num_outputs)
+    if strategy == "circuit" and dataset_name is not None:
+        network = _gate_network(dataset_name, states)
+        if (
+            network is not None
+            and (network.num_inputs, network.num_outputs) == (num_inputs, num_outputs)
+            and _computes(network.lines, by_input)
+        ):
+            return network.lines, network.instructions
+
     builder = ProgramBuilder(num_inputs)
     minterm_cache: dict[tuple[bool, ...], Source] = {}
 
@@ -1437,48 +694,81 @@ def build_assumption_lines(
     return builder.program_lines(output_sources)
 
 
+def _read_dump_argument(path: str) -> Dataset:
+    if path == "-":
+        return read_dump(sys.stdin)
+    with Path(path).open("r", encoding="utf-8") as file:
+        return read_dump(file)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build an assumption file from a declarative dataset specification")
-    parser.add_argument("--dataset", choices=available_dataset_names(), default="life-compressed", help="Built-in dataset specification to encode")
-    parser.add_argument("--config", type=str, default=None, help="Path to a custom JSON config")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "dump",
+        nargs="?",
+        default=None,
+        help="JSON of sat_synth_cpp --dump-dataset, or - to read it from stdin; excitable and cyclic take none",
+    )
+    parser.add_argument(
+        "--dataset",
+        choices=available_dataset_names(),
+        default=None,
+        help="Dataset the dump comes from, which selects its gate network; without it, the program is an exact DNF",
+    )
+    parser.add_argument(
+        "--states",
+        type=int,
+        default=None,
+        help="States per cell of excitable, cyclic and their compressed variants (default: the Dataset's)",
+    )
     parser.add_argument("--instructions", type=int, default=None, help="Instruction budget to report in the header")
-    parser.add_argument("--strategy", choices=["circuit", "dnf"], default="circuit", help="Use a cellular automata circuit when available, otherwise fall back to exact DNF")
+    parser.add_argument("--strategy", choices=["circuit", "dnf"], default="circuit", help="Use the gate network of --dataset when it computes every Example, otherwise fall back to exact DNF")
     parser.add_argument("--output", type=str, default=None, help="Write assumptions to this file instead of stdout")
     parser.add_argument("--max-generated-instructions", type=int, default=20000, help="Abort if the generated assumption program exceeds this size")
-    parser.add_argument(
-        "--max-materialized-examples",
-        type=int,
-        default=DEFAULT_MAX_MATERIALIZED_EXAMPLES,
-        help="Largest quantified dataset domain to unroll into explicit examples",
-    )
     args = parser.parse_args()
 
-    dataset = _load_dataset(args)
-    lines, required_instructions = build_assumption_lines(
-        dataset.examples,
-        dataset.num_inputs,
-        dataset.num_outputs,
-        dataset_name=None if args.config else args.dataset,
-        strategy=args.strategy,
-        fully_materialized=dataset.fully_materialized,
-    )
+    if args.states is not None and args.dataset not in _STATE_COUNT_DATASETS:
+        parser.error(f"--states applies only to {', '.join(sorted(_STATE_COUNT_DATASETS))}")
+    if args.dump is None:
+        if args.dataset not in NOT_MATERIALIZED:
+            parser.error("give the JSON of sat_synth_cpp --dump-dataset, or - to read it from stdin")
+        if args.strategy == "dnf":
+            parser.error(f"{args.dataset} is not Materialized, so there are no Examples to build a DNF from")
+        network = _gate_network(args.dataset, args.states)
+        assert network is not None
+        lines, required_instructions = network.lines, network.instructions
+        num_inputs, num_outputs = network.num_inputs, network.num_outputs
+        default_instructions = int(_load_dataset_spec(args.dataset)["instructions"])
+        examples = "not checked, as the Dataset is not Materialized; sat_synth_cpp --assume checks them"
+    else:
+        dataset = _read_dump_argument(args.dump)
+        lines, required_instructions = build_assumption_lines(
+            dataset.examples,
+            dataset.num_inputs,
+            dataset.num_outputs,
+            dataset_name=args.dataset,
+            strategy=args.strategy,
+            states=args.states,
+        )
+        num_inputs, num_outputs = dataset.num_inputs, dataset.num_outputs
+        default_instructions = dataset.instructions
+        examples = str(len(dataset.examples))
+    if args.instructions is not None:
+        default_instructions = args.instructions
     if required_instructions > args.max_generated_instructions:
         raise SystemExit(
             f"Generated {required_instructions} instructions, exceeding --max-generated-instructions={args.max_generated_instructions}"
         )
 
-    examples = str(len(dataset.examples))
-    if not dataset.fully_materialized:
-        examples += f" (sampled basis of {dataset.domain_size})"
     output_lines = [
-        f"# dataset: {args.config or args.dataset}",
+        f"# dataset: {args.dataset or ('stdin' if args.dump == '-' else args.dump)}",
         f"# examples: {examples}",
-        f"# inputs: {dataset.num_inputs}",
-        f"# outputs: {dataset.num_outputs}",
+        f"# inputs: {num_inputs}",
+        f"# outputs: {num_outputs}",
         f"# strategy: {args.strategy}",
         f"# required-instructions: {required_instructions}",
     ]
-    if dataset.instructions != required_instructions:
+    if default_instructions != required_instructions:
         output_lines.append(f"# run with: --instructions {required_instructions} --assume <this-file>")
     else:
         output_lines.append("# run with: --assume <this-file>")
