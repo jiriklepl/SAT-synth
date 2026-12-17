@@ -48,19 +48,17 @@ TEST_CASE("built-in datasets generate expected basic shapes") {
     REQUIRE(life_compressed.examples.size() == 96);
 }
 
-TEST_CASE("dataset generator rejects unknown and unsupported sampled configs") {
+TEST_CASE("dataset generator rejects unknown datasets") {
     REQUIRE_THROWS(default_dataset_config("missing"));
     REQUIRE_THROWS(build_dataset_from_config(nlohmann::json{{"type", "missing"}}));
+}
 
-    nlohmann::json sampled_life = default_dataset_config("life");
-    sampled_life["life"] = {{"max_examples", 4}, {"seed", 0}};
-    require_throws_message(sampled_life,
-                           "life.max_examples sampling is not supported by the C++ dataset generator yet");
-
-    nlohmann::json sampled_excitable = default_dataset_config("excitable");
-    sampled_excitable["excitable"] = {{"states", 3}, {"max_examples", 4}, {"seed", 0}};
-    require_throws_message(sampled_excitable,
-                           "excitable.max_examples sampling is not supported by the C++ dataset generator yet");
+TEST_CASE("max_examples does not sample a dataset") {
+    // Large domains are checked symbolically instead, so every dataset keeps its whole domain.
+    nlohmann::json life_config = default_dataset_config("life");
+    life_config["life"] = {{"max_examples", 4}, {"seed", 0}};
+    const Config life = build_dataset_from_config(life_config);
+    REQUIRE(life.examples.size() == 512);
 }
 
 TEST_CASE("specific dataset rows match documented rules") {
@@ -321,13 +319,6 @@ TEST_CASE("expression parser and dataset compiler reject invalid expressions and
         nlohmann::json s = base_spec();
         s["where"] = "0";
         require_throws_message(s, "Dataset contains no examples");
-    }
-
-    // Zero max_examples in sample_section
-    {
-        nlohmann::json sampled_life = default_dataset_config("life");
-        sampled_life["life"] = {{"max_examples", 0}};
-        require_throws_message(sampled_life, "life.max_examples must be positive");
     }
 }
 
