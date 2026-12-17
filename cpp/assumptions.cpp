@@ -35,34 +35,34 @@ std::pair<std::string_view, std::string_view> split_once(std::string_view line, 
 }
 
 InstructionAssumption parse_instruction_assumption(std::string_view lhs, std::string_view rhs,
-                                                   const ProgramSpec &spec) {
+                                                   const ProgramShape &shape) {
     const int instr_idx = parse_index(kInstructionPrefix, lhs);
-    if (instr_idx < 0 || instr_idx >= spec.program_length) {
+    if (instr_idx < 0 || instr_idx >= shape.program_length) {
         throw std::runtime_error(std::format("Temporary index out of range in assumption: {}", lhs));
     }
     Instruction instr;
     try {
-        instr = parse_instruction(rhs, spec.num_inputs, spec.program_length);
+        instr = parse_instruction(rhs, shape.num_inputs, shape.program_length);
     } catch (const std::exception &error) {
         throw std::runtime_error(std::format("Invalid instruction assumption {}: {}", lhs, error.what()));
     }
-    if (instr.op == kOpLut && !spec.lut3) {
+    if (instr.op == kOpLut && !shape.lut3) {
         throw std::runtime_error(std::format("Lookup-table instructions are not enabled (--lut3): {}: {}", lhs, rhs));
     }
     return {.instr_idx = instr_idx, .instr = instr};
 }
 
-OutputAssumption parse_output(std::string_view lhs, std::string_view rhs, const ProgramSpec &spec) {
+OutputAssumption parse_output(std::string_view lhs, std::string_view rhs, const ProgramShape &shape) {
     const int out_idx = parse_index(kOutputPrefix, lhs);
-    if (out_idx < 0 || out_idx >= spec.num_outputs) {
+    if (out_idx < 0 || out_idx >= shape.num_outputs) {
         throw std::runtime_error(std::format("Output index out of range in assumption: {}", lhs));
     }
-    return {.out_idx = out_idx, .source = parse_source(rhs, spec.num_inputs, spec.program_length)};
+    return {.out_idx = out_idx, .source = parse_source(rhs, shape.num_inputs, shape.program_length)};
 }
 
 }  // namespace
 
-Assumptions parse_assumptions(std::istream &input, const ProgramSpec &spec) {
+Assumptions parse_assumptions(std::istream &input, const ProgramShape &shape) {
     Assumptions assumptions;
     std::string raw_line;
     while (std::getline(input, raw_line)) {
@@ -73,9 +73,9 @@ Assumptions parse_assumptions(std::istream &input, const ProgramSpec &spec) {
 
         const auto [lhs, rhs] = split_once(line, ':', "Invalid assumption line: ");
         if (lhs.starts_with(kInstructionPrefix)) {
-            assumptions.instructions.push_back(parse_instruction_assumption(lhs, rhs, spec));
+            assumptions.instructions.push_back(parse_instruction_assumption(lhs, rhs, shape));
         } else if (lhs.starts_with(kOutputPrefix)) {
-            assumptions.outputs.push_back(parse_output(lhs, rhs, spec));
+            assumptions.outputs.push_back(parse_output(lhs, rhs, shape));
         } else {
             throw std::runtime_error(std::format("Unknown LHS in assumption: {}", lhs));
         }
@@ -83,9 +83,9 @@ Assumptions parse_assumptions(std::istream &input, const ProgramSpec &spec) {
     return assumptions;
 }
 
-std::optional<Program> complete_program(const Assumptions &assumptions, const ProgramSpec &spec) {
-    const auto length = static_cast<std::size_t>(spec.program_length);
-    const auto num_outputs = static_cast<std::size_t>(spec.num_outputs);
+std::optional<Program> complete_program(const Assumptions &assumptions, const ProgramShape &shape) {
+    const auto length = static_cast<std::size_t>(shape.program_length);
+    const auto num_outputs = static_cast<std::size_t>(shape.num_outputs);
     if (assumptions.instructions.size() != length || assumptions.outputs.size() != num_outputs) return std::nullopt;
 
     Program program;
@@ -94,7 +94,7 @@ std::optional<Program> complete_program(const Assumptions &assumptions, const Pr
     for (const InstructionAssumption &assumed : assumptions.instructions) {
         Instruction &instr = program.instrs.at(static_cast<std::size_t>(assumed.instr_idx));
         if (instr.op >= 0) return std::nullopt;  // assumed twice
-        instr = spec.lut3 ? to_lut(assumed.instr) : encoding_operand_order(assumed.instr);
+        instr = shape.lut3 ? to_lut(assumed.instr) : encoding_operand_order(assumed.instr);
     }
     for (const OutputAssumption &assumed : assumptions.outputs) {
         int &output = program.outputs.at(static_cast<std::size_t>(assumed.out_idx));

@@ -128,7 +128,7 @@ TEST_CASE("symbolic verifier handles the full excitable and wire domains") {
     }
 }
 
-TEST_CASE("symbolic CEGIS solves a quantified spec without unrolling it") {
+TEST_CASE("symbolic CEGIS solves a Quantified specification without unrolling it") {
     const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
     REQUIRE_FALSE(dataset.fully_materialized);
     REQUIRE(dataset.examples.size() <= 2);
@@ -143,7 +143,7 @@ TEST_CASE("symbolic CEGIS solves a quantified spec without unrolling it") {
     REQUIRE(verifier.find_counterexamples(*result.program).empty());
 }
 
-TEST_CASE("symbolic CEGIS reports unsatisfiable quantified specs") {
+TEST_CASE("symbolic CEGIS reports unsatisfiable Quantified specifications") {
     const Dataset dataset = build_dataset_from_json(xor_spec(0), force_symbolic());
     const SolveResult result = solve_dataset(dataset, SolveOptions{});
     REQUIRE(result.status == SolveStatus::Unsat);
@@ -167,7 +167,7 @@ TEST_CASE("symbolic CEGIS honours null don't-care outputs") {
     REQUIRE(result.program->outputs.front() == input_source(1));
 }
 
-TEST_CASE("post-processing under a symbolic spec only returns proven programs") {
+TEST_CASE("post-processing under a symbolic Quantified specification only returns proven programs") {
     const Dataset dataset = build_dataset_from_json(xor_spec(3), force_symbolic());
     SolveOptions options;
     options.postprocess.enabled = true;
@@ -242,7 +242,7 @@ TEST_CASE("end-to-end symbolic synthesis and post-processing match full truth ta
 }
 
 TEST_CASE("local window SAT resynthesis refines against symbolic counterexamples") {
-    // Spec: OUT0 = I0 ^ I1 ^ I2 (3-input parity)
+    // OUT0 = I0 ^ I1 ^ I2 (3-input parity)
     nlohmann::json spec = {
         {"instructions", 4},
         {"num_inputs", 3},
@@ -382,16 +382,16 @@ TEST_CASE("symbolic lowering matches native evaluation across all scalar and boo
 TEST_CASE("symbolic verifier handles empty quantifier domains") {
     {
         const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
-        auto empty_range = std::const_pointer_cast<QuantifiedSpec>(dataset.quantified);
-        empty_range->quantifiers[0].spec = Quantifier::Range{.slot = 0, .start = 3, .end = 3};
+        auto empty_range = std::const_pointer_cast<QuantifiedSpecification>(dataset.quantified);
+        empty_range->quantifiers[0].domain = Quantifier::Range{.slot = 0, .start = 3, .end = 3};
         SymbolicVerifier range_verifier(empty_range);
         Program p{.instrs = {}, .outputs = {kSourceConstantOne}};
         REQUIRE(range_verifier.find_counterexamples(p).empty());
     }
     {
         const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
-        auto empty_values = std::const_pointer_cast<QuantifiedSpec>(dataset.quantified);
-        empty_values->quantifiers[0].spec = Quantifier::Values{.slot = 0, .values = {}};
+        auto empty_values = std::const_pointer_cast<QuantifiedSpecification>(dataset.quantified);
+        empty_values->quantifiers[0].domain = Quantifier::Values{.slot = 0, .values = {}};
         SymbolicVerifier values_verifier(empty_values);
         Program p{.instrs = {}, .outputs = {kSourceConstantOne}};
         REQUIRE(values_verifier.find_counterexamples(p).empty());
@@ -403,20 +403,21 @@ TEST_CASE("symbolic verifier rejects out-of-range and invalid specifications") {
 
     {
         const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
-        auto neg_range = std::const_pointer_cast<QuantifiedSpec>(dataset.quantified);
-        neg_range->quantifiers[0].spec = Quantifier::Range{.slot = 0, .start = -1, .end = 2};
+        auto neg_range = std::const_pointer_cast<QuantifiedSpecification>(dataset.quantified);
+        neg_range->quantifiers[0].domain = Quantifier::Range{.slot = 0, .start = -1, .end = 2};
         REQUIRE_THROWS(SymbolicVerifier(neg_range));
     }
     {
         const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
-        auto huge_range = std::const_pointer_cast<QuantifiedSpec>(dataset.quantified);
-        huge_range->quantifiers[0].spec = Quantifier::Range{.slot = 0, .start = 0, .end = (std::int64_t{1} << 30) + 1};
+        auto huge_range = std::const_pointer_cast<QuantifiedSpecification>(dataset.quantified);
+        huge_range->quantifiers[0].domain =
+            Quantifier::Range{.slot = 0, .start = 0, .end = (std::int64_t{1} << 30) + 1};
         REQUIRE_THROWS(SymbolicVerifier(huge_range));
     }
     {
         const Dataset dataset = build_dataset_from_json(xor_spec(1), force_symbolic());
-        auto neg_values = std::const_pointer_cast<QuantifiedSpec>(dataset.quantified);
-        neg_values->quantifiers[0].spec = Quantifier::Values{.slot = 0, .values = {0, -1}};
+        auto neg_values = std::const_pointer_cast<QuantifiedSpecification>(dataset.quantified);
+        neg_values->quantifiers[0].domain = Quantifier::Values{.slot = 0, .values = {0, -1}};
         REQUIRE_THROWS(SymbolicVerifier(neg_values));
     }
     const Dataset base = build_dataset_from_json(xor_spec(1), force_symbolic());

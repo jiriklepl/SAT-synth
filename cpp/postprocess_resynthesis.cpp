@@ -199,10 +199,10 @@ SynthesisResult synthesize(const WindowFunction &function, std::size_t program_l
     }
     if (rows.empty()) rows.emplace_back(0, WindowFunction::Row{});  // nothing is observable: any program will do
 
-    const ProgramSpec spec{.num_inputs = static_cast<int>(function.num_inputs),
-                           .num_outputs = static_cast<int>(function.num_outputs),
-                           .program_length = static_cast<int>(program_length),
-                           .lut3 = lut3};
+    const ProgramShape shape{.num_inputs = static_cast<int>(function.num_inputs),
+                             .num_outputs = static_cast<int>(function.num_outputs),
+                             .program_length = static_cast<int>(program_length),
+                             .lut3 = lut3};
     const auto width = static_cast<unsigned>(rows.size());
     std::vector<PackedMask> inputs(function.num_inputs, PackedMask(width));
     std::vector<PackedMask> expected(function.num_outputs, PackedMask(width));
@@ -220,8 +220,8 @@ SynthesisResult synthesize(const WindowFunction &function, std::size_t program_l
 
     z3::context ctx;
     z3::solver solver = make_solver(ctx);
-    add_exprs(solver, build_program(ctx, spec, EncodingOptions{}));
-    const PackedTestEncoding test = build_packed_test(ctx, inputs, "window", spec, EncodingOptions{});
+    add_exprs(solver, build_program(ctx, shape, EncodingOptions{}));
+    const PackedTestEncoding test = build_packed_test(ctx, inputs, "window", shape, EncodingOptions{});
     add_exprs(solver, test.constraints);
     for (std::size_t idx = 0; idx < function.num_outputs; ++idx) {
         solver.add((test.outputs[idx] & packed_mask_value(ctx, care[idx])) ==
@@ -230,7 +230,7 @@ SynthesisResult synthesize(const WindowFunction &function, std::size_t program_l
     if (timeout_ms.has_value()) solver.set("timeout", static_cast<unsigned>(*timeout_ms));
 
     const z3::check_result result = solver.check();
-    if (result == z3::sat) return {.program = extract_program(ctx, solver.get_model(), spec), .decided = true};
+    if (result == z3::sat) return {.program = extract_program(ctx, solver.get_model(), shape), .decided = true};
     return {.program = std::nullopt, .decided = result == z3::unsat};
 }
 

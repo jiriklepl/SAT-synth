@@ -549,12 +549,12 @@ TEST_CASE("the solver synthesizes lookup tables only when asked to") {
 }
 
 TEST_CASE("assumptions take lookup tables only for a lookup-table program") {
-    const auto parse = [](const std::string &text, const ProgramSpec &spec) {
+    const auto parse = [](const std::string &text, const ProgramShape &shape) {
         std::istringstream input(text);
-        return parse_assumptions(input, spec);
+        return parse_assumptions(input, shape);
     };
-    const ProgramSpec gates{.num_inputs = 3, .num_outputs = 2, .program_length = 2};
-    const ProgramSpec tables{.num_inputs = 3, .num_outputs = 2, .program_length = 2, .lut3 = true};
+    const ProgramShape gates{.num_inputs = 3, .num_outputs = 2, .program_length = 2};
+    const ProgramShape tables{.num_inputs = 3, .num_outputs = 2, .program_length = 2, .lut3 = true};
     const std::string adder = "T0: LUT3(0x96, I0, I1, I2)\nT1: LUT3(0xe8, I2, I1, I0)\nOUT0: T0\nOUT1: T1\n";
     REQUIRE_THROWS(parse(adder, gates));
     REQUIRE(parse(adder, tables).instructions[1].instr == lut(0xe8, 3, 2, 1));
@@ -578,7 +578,7 @@ TEST_CASE("assumptions take lookup tables only for a lookup-table program") {
     REQUIRE(solve_dataset(adder_config(2), options).status == SolveStatus::Unsat);
 
     // Equal operands are nothing special to a lookup table.
-    const ProgramSpec small{.num_inputs = 3, .num_outputs = 2, .program_length = 3, .lut3 = true};
+    const ProgramShape small{.num_inputs = 3, .num_outputs = 2, .program_length = 3, .lut3 = true};
     options.assumptions =
         parse("T0: LUT3(0x96, I0, I1, I2)\nT1: LUT3(0xe8, I0, I1, I2)\nT2: AND(T0, T0)\nOUT0: T2\nOUT1: T1\n", small);
     REQUIRE(solve_dataset(adder_config(3), options).status == SolveStatus::Sat);

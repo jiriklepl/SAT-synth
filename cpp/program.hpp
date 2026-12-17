@@ -28,7 +28,7 @@ constexpr int kOpAnd = 0;
 constexpr int kOpXor = 1;
 constexpr int kOpOr = 2;
 // A lookup table over three operands, see `Instruction`. Programs only contain it when the user asks for it
-// (`--lut3`): `ProgramSpec::lut3`.
+// (`--lut3`): `ProgramShape::lut3`.
 constexpr int kOpLut = 3;
 constexpr int kGateOperands = 2;
 constexpr int kLutOperands = 3;
@@ -63,7 +63,7 @@ constexpr bool is_temp_source(int source, int num_inputs, int program_length) {
     return idx >= 0 && idx < program_length;
 }
 
-struct ProgramSpec {
+struct ProgramShape {
     int num_inputs = 0;
     int num_outputs = 0;
     int program_length = 0;
@@ -86,7 +86,7 @@ struct ProgramSpec {
     }
 };
 
-constexpr ProgramSpec make_program_spec(const Dataset &dataset, bool lut3 = false) {
+constexpr ProgramShape make_program_shape(const Dataset &dataset, bool lut3 = false) {
     return {.num_inputs = dataset.num_inputs,
             .num_outputs = dataset.num_outputs,
             .program_length = dataset.instruction_budget,
@@ -386,4 +386,4 @@ Program parse_program(std::string_view text, int num_inputs, int num_outputs);
 void emit_program_cpp(std::ostream &out, const Program &program, int num_inputs, std::string_view identifier,
                       LutTableStyle style = LutTableStyle::Byte);
 void emit_program_blif(std::ostream &out, const Program &program, int num_inputs);
-void export_spec_blif(std::ostream &out, std::span<const Example> examples, int num_inputs, int num_outputs);
+void export_dataset_blif(std::ostream &out, std::span<const Example> examples, int num_inputs, int num_outputs);

@@ -73,7 +73,7 @@ def available_dataset_names() -> list[str]:
     return sorted(entry.stem for entry in directory.iterdir() if entry.is_file() and entry.suffix == ".json")
 
 
-def _load_dataset_spec(name: str) -> dict[str, Any]:
+def _load_dataset_json(name: str) -> dict[str, Any]:
     if not name or "/" in name or "\\" in name or ".." in name:
         raise KeyError(f"unknown dataset: {name}")
     path = _datasets_directory() / f"{name}.json"
@@ -501,7 +501,7 @@ def _state_count(dataset_name: str, states: int | None) -> int:
     """`states`, or else the default number of states per cell of the Dataset."""
     if states is not None:
         return states
-    return int(_load_dataset_spec(dataset_name)["defaults"][dataset_name]["states"])
+    return int(_load_dataset_json(dataset_name)["defaults"][dataset_name]["states"])
 
 
 def _gate_network(dataset_name: str, states: int | None = None) -> _GateNetwork | None:
@@ -736,7 +736,7 @@ def main() -> None:
         assert network is not None
         lines, length = network.lines, network.length
         num_inputs, num_outputs = network.num_inputs, network.num_outputs
-        instruction_budget = int(_load_dataset_spec(args.dataset)["instructions"])
+        instruction_budget = int(_load_dataset_json(args.dataset)["instructions"])
         examples = "not checked, as the Dataset is not Materialized; sat_synth_cpp --assume checks them"
     else:
         dataset = _read_dump_argument(args.dump)

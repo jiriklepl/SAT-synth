@@ -8,20 +8,20 @@
 
 namespace {
 
-Assumptions parse_text(const std::string &text, const ProgramSpec &spec) {
+Assumptions parse_text(const std::string &text, const ProgramShape &shape) {
     std::istringstream input(text);
-    return parse_assumptions(input, spec);
+    return parse_assumptions(input, shape);
 }
 
 }  // namespace
 
 TEST_CASE("assumption parser accepts instructions outputs comments and blanks") {
-    ProgramSpec spec{2, 1, 1};
+    ProgramShape shape{2, 1, 1};
     Assumptions assumptions = parse_text("# fixed xor\n"
                                          "\n"
                                          "T0: XOR(I0, I1)\n"
                                          "OUT0: T0\n",
-                                         spec);
+                                         shape);
 
     REQUIRE(assumptions.instructions.size() == 1);
     REQUIRE(assumptions.instructions[0].instr_idx == 0);
@@ -34,32 +34,32 @@ TEST_CASE("assumption parser accepts instructions outputs comments and blanks") 
 }
 
 TEST_CASE("assumption parser rejects malformed assumptions") {
-    ProgramSpec spec{2, 1, 1};
-    REQUIRE_THROWS(parse_text("T0 XOR(I0, I1)\n", spec));
-    REQUIRE_THROWS(parse_text("X0: I0\n", spec));
-    REQUIRE_THROWS(parse_text("T0: NAND(I0, I1)\n", spec));
-    REQUIRE_THROWS(parse_text("T0: XOR(I9, I1)\n", spec));
-    REQUIRE_THROWS(parse_text("T9: XOR(I0, I1)\n", spec));
-    REQUIRE_THROWS(parse_text("OUT9: T0\n", spec));
-    REQUIRE_THROWS(parse_text("OUT0: BAD\n", spec));
-    REQUIRE_THROWS(parse_text("T0: XOR(I0)\n", spec));
+    ProgramShape shape{2, 1, 1};
+    REQUIRE_THROWS(parse_text("T0 XOR(I0, I1)\n", shape));
+    REQUIRE_THROWS(parse_text("X0: I0\n", shape));
+    REQUIRE_THROWS(parse_text("T0: NAND(I0, I1)\n", shape));
+    REQUIRE_THROWS(parse_text("T0: XOR(I9, I1)\n", shape));
+    REQUIRE_THROWS(parse_text("T9: XOR(I0, I1)\n", shape));
+    REQUIRE_THROWS(parse_text("OUT9: T0\n", shape));
+    REQUIRE_THROWS(parse_text("OUT0: BAD\n", shape));
+    REQUIRE_THROWS(parse_text("T0: XOR(I0)\n", shape));
 }
 
 TEST_CASE("assumption constraints can make a candidate SAT or UNSAT") {
-    ProgramSpec spec{2, 1, 1};
+    ProgramShape shape{2, 1, 1};
     z3::context ctx;
 
     {
         z3::solver solver(ctx);
-        add_exprs(solver, build_program(ctx, spec, EncodingOptions{}));
-        add_exprs(solver, build_assumption_constraints(ctx, spec, parse_text("T0: XOR(I0, I1)\nOUT0: T0\n", spec)));
+        add_exprs(solver, build_program(ctx, shape, EncodingOptions{}));
+        add_exprs(solver, build_assumption_constraints(ctx, shape, parse_text("T0: XOR(I0, I1)\nOUT0: T0\n", shape)));
         REQUIRE(solver.check() == z3::sat);
     }
 
     {
         z3::solver solver(ctx);
-        add_exprs(solver, build_program(ctx, spec, EncodingOptions{}));
-        add_exprs(solver, build_assumption_constraints(ctx, spec, parse_text("T0: AND(I0, I0)\n", spec)));
+        add_exprs(solver, build_program(ctx, shape, EncodingOptions{}));
+        add_exprs(solver, build_assumption_constraints(ctx, shape, parse_text("T0: AND(I0, I0)\n", shape)));
         REQUIRE(solver.check() == z3::unsat);
     }
 }

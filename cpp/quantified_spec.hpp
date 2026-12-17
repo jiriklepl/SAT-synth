@@ -14,7 +14,7 @@
 #include <variant>
 #include <vector>
 
-// Scalar and tuple variable storage used while evaluating a quantified dataset spec.
+// Scalar and tuple variable storage used while evaluating a Quantified specification.
 // Slots are allocated in this order: parameters, static `let` bindings, `forall` variables, `let_row` bindings.
 struct EvalEnv {
     std::vector<std::int64_t> scalars;
@@ -140,12 +140,12 @@ struct Quantifier {
         std::int64_t end;
     };
 
-    std::variant<Range, Values, Tuple> spec;
+    std::variant<Range, Values, Tuple> domain;
 };
 
-// Compiled, immutable form of a declarative dataset config. It can be enumerated natively (exact regime),
+// Compiled, immutable form of a Quantified specification. It can be enumerated natively (exact regime),
 // sampled, evaluated at a single point, or lowered to quantifier-free Z3 by `SymbolicVerifier`.
-struct QuantifiedSpec {
+struct QuantifiedSpecification {
     EvalEnv env;                         // static slots hold resolved values; other slots are scratch
     std::size_t static_slot_count = 0;   // scalar slots below this index are compile-time constants
     std::vector<Quantifier> quantifiers;
@@ -168,4 +168,4 @@ struct QuantifiedSpec {
 std::int64_t evaluate_scalar(const Expr &expr, const EvalEnv &env);
 
 // Deterministic initial counterexample basis: domain corners followed by random in-domain points.
-std::vector<Example> seed_basis(const QuantifiedSpec &spec, std::size_t count, unsigned seed);
+std::vector<Example> seed_basis(const QuantifiedSpecification &specification, std::size_t count, unsigned seed);

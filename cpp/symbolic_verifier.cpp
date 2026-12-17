@@ -49,14 +49,15 @@ z3::expr balanced_sum(z3::context &ctx, std::vector<z3::expr> terms) {
 
 class Lowering {
 public:
-    Lowering(z3::context &ctx, const QuantifiedSpec &spec) : ctx_(ctx), static_env_(spec.env) {
-        scalars_.resize(spec.env.scalars.size());
-        is_static_slot_.assign(spec.env.scalars.size(), false);
-        for (std::size_t slot = 0; slot < spec.static_slot_count; ++slot) {
-            scalars_[slot] = bv(spec.env.scalars[slot]);
+    Lowering(z3::context &ctx, const QuantifiedSpecification &specification)
+        : ctx_(ctx), static_env_(specification.env) {
+        scalars_.resize(specification.env.scalars.size());
+        is_static_slot_.assign(specification.env.scalars.size(), false);
+        for (std::size_t slot = 0; slot < specification.static_slot_count; ++slot) {
+            scalars_[slot] = bv(specification.env.scalars[slot]);
             is_static_slot_[slot] = true;
         }
-        tuples_.resize(spec.env.tuples.size());
+        tuples_.resize(specification.env.tuples.size());
     }
 
     void bind_scalar(std::size_t slot, const z3::expr &value) {
@@ -401,10 +402,10 @@ z3::expr lut_mux(z3::context &ctx, int table, std::span<const z3::expr, kLutOper
 
 }  // namespace
 
-SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpec> spec)
-    : spec_(std::move(spec)), solver_(make_solver(ctx_)) {
-    if (!spec_) throw std::invalid_argument("SymbolicVerifier requires a quantified dataset spec");
-    Lowering lowering(ctx_, *spec_);
+SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification> specification)
+    : specification_(std::move(specification)), solver_(make_solver(ctx_)) {
+    if (!specification_) throw std::invalid_argument("SymbolicVerifier requires a Quantified specification");
+    Lowering lowering(ctx_, *specification_);
 
     // Declares one narrow variable per quantified scalar/cell and constrains it to [start, end).
     const auto declare_range = [&](const std::string &name, std::int64_t start, std::int64_t end) -> z3::expr {
@@ -425,7 +426,7 @@ SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpec> spec)
     const auto scalar_name = [](std::size_t slot) { return std::format("q_s{}", slot); };
     const auto widen = [&](const z3::expr &raw) { return z3::zext(raw, kWidth - raw.get_sort().bv_size()); };
 
-    for (const Quantifier &quantifier : spec_->quantifiers) {
+    for (const Quantifier &quantifier : specification_->quantifiers) {
         std::visit(
             [&](const auto &q) {
                 using T = std::decay_t<decltype(q)>;
@@ -447,7 +448,8 @@ SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpec> spec)
                     const unsigned width = bits_for_max(max_value);
                     const z3::expr raw = ctx_.bv_const(scalar_name(q.slot).c_str(), width);
                     z3::expr any = ctx_.bool_val(false);
-                    for (const std::int64_t value : q.values) any = any || (raw == ctx_.bv_val(value, width));
+                    for (const std::int64_t value : q.values)
+                        any = any || (raw == ctx_.bv_val(value, width));
                     domain_constraints_.push_back(any);
                     lowering.bind_scalar(q.slot, widen(raw));
                     bindings_.push_back({VarBinding::Kind::Scalar, q.slot, 0, raw});
@@ -460,20 +462,22 @@ SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpec> spec)
                     }
                 }
             },
-            quantifier.spec);
+            quantifier.domain);
     }
 
-    for (const auto &[slot, ast] : spec_->row_lets) {
+    for (const auto &[slot, ast] : specification_->row_lets) {
         lowering.bind_let_row(slot, *ast);
     }
-    if (spec_->where) domain_constraints_.push_back(lowering.to_bool(*spec_->where));
+    if (specification_->where) domain_constraints_.push_back(lowering.to_bool(*specification_->where));
 
     std::vector<Bit> input_bits;
-    for (const auto &ast : spec_->inputs) lowering.emit(*ast, input_bits);
+    for (const auto &ast : specification_->inputs)
+        lowering.emit(*ast, input_bits);
     std::vector<Bit> output_bits;
-    for (const auto &ast : spec_->outputs) lowering.emit(*ast, output_bits);
-    if (static_cast<int>(input_bits.size()) != spec_->num_inputs ||
-        static_cast<int>(output_bits.size()) != spec_->num_outputs) {
+    for (const auto &ast : specification_->outputs)
+        lowering.emit(*ast, output_bits);
+    if (static_cast<int>(input_bits.size()) != specification_->num_inputs ||
+        static_cast<int>(output_bits.size()) != specification_->num_outputs) {
         throw std::runtime_error("Example length does not match declared input/output sizes");
     }
     for (const auto &[value, care] : input_bits) input_values_.push_back(value);
@@ -492,8 +496,8 @@ std::vector<Example> SymbolicVerifier::find_counterexamples(const Program &progr
                                                             bool *timed_out) {
     if (timed_out != nullptr) *timed_out = false;
     const ScopedTimer timer(profile == nullptr ? nullptr : &profile->symbolic_verifier_seconds);
-    const int num_inputs = spec_->num_inputs;
-    const int num_outputs = spec_->num_outputs;
+    const int num_inputs = specification_->num_inputs;
+    const int num_outputs = specification_->num_outputs;
     if (static_cast<int>(program.outputs.size()) != num_outputs) {
         throw std::invalid_argument("program output count does not match the dataset");
     }
@@ -564,7 +568,7 @@ std::vector<Example> SymbolicVerifier::find_counterexamples(const Program &progr
         }
 
         const z3::model model = solver_.get_model();
-        EvalEnv env = spec_->env;
+        EvalEnv env = specification_->env;
         for (const VarBinding &binding : bindings_) {
             const z3::expr value = model.eval(binding.raw, true);
             const std::uint64_t concrete = value.get_numeral_uint64();
@@ -575,7 +579,7 @@ std::vector<Example> SymbolicVerifier::find_counterexamples(const Program &progr
             }
         }
 
-        std::optional<Example> primary = spec_->evaluate_point(env);
+        std::optional<Example> primary = specification_->evaluate_point(env);
         if (!primary.has_value()) {
             throw std::runtime_error("symbolic counterexample violates the dataset's where clause");
         }
@@ -591,7 +595,7 @@ std::vector<Example> SymbolicVerifier::find_counterexamples(const Program &progr
         if (counterexamples.size() < target_count) {
             auto try_neighbor = [&](EvalEnv &candidate_env) {
                 if (counterexamples.size() >= target_count) return;
-                std::optional<Example> neighbor = spec_->evaluate_point(candidate_env);
+                std::optional<Example> neighbor = specification_->evaluate_point(candidate_env);
                 if (!neighbor.has_value()) return;
                 if (seen_inputs.contains(neighbor->inputs)) return;
                 if (!verify_program(program, std::span<const Example>(&*neighbor, 1), num_inputs, num_outputs).empty()) {
@@ -600,7 +604,7 @@ std::vector<Example> SymbolicVerifier::find_counterexamples(const Program &progr
                 }
             };
 
-            for (const Quantifier &quantifier : spec_->quantifiers) {
+            for (const Quantifier &quantifier : specification_->quantifiers) {
                 if (counterexamples.size() >= target_count) break;
                 std::visit(
                     [&](const auto &q) {
@@ -636,7 +640,7 @@ std::vector<Example> SymbolicVerifier::find_counterexamples(const Program &progr
                             }
                         }
                     },
-                    quantifier.spec);
+                    quantifier.domain);
             }
         }
     }

@@ -123,7 +123,7 @@ TEST_CASE("compact deterministic parametric datasets are supported") {
     REQUIRE(cyclic_compressed.examples.size() == 144);
 }
 
-TEST_CASE("declarative quantified dataset specs and parameter constraints are evaluated") {
+TEST_CASE("Quantified specifications and their parameter constraints are evaluated") {
     require_throws_message(
         nlohmann::json{
             {"type", "excitable"},
@@ -381,7 +381,7 @@ TEST_CASE("bits() wider than a scalar repeats the sign bit") {
     }
 }
 
-TEST_CASE("dataset specs reject integers that do not fit and negative tuple sizes") {
+TEST_CASE("Quantified specifications reject integers that do not fit and negative tuple sizes") {
     nlohmann::json spec = {
         {"instructions", 1},
         {"num_inputs", 1},

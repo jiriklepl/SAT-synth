@@ -36,12 +36,12 @@ enum class PostProcessScoreMetric : std::uint8_t {
     Random,
 };
 
-struct PostProcessScoreMetricSpec {
+struct PostProcessScoreTerm {
     PostProcessScoreMetric metric = PostProcessScoreMetric::ProgramLength;
     bool descending = false;
 };
 
-using PostProcessScorePhase = std::vector<PostProcessScoreMetricSpec>;
+using PostProcessScorePhase = std::vector<PostProcessScoreTerm>;
 
 // One phase that minimizes the program length.
 inline std::vector<PostProcessScorePhase> default_post_process_score_phases() {

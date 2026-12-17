@@ -26,7 +26,7 @@ namespace {
 // --- Solver variables --------------------------------------------------------------------------------------------
 //
 // A gate is an operator OP and two source selectors S1 < S2 (S1 == S2 is reserved for XOR, as constant false). A
-// lookup table (`ProgramSpec::lut3`) is three source selectors S1 <= S2 <= S3 and an 8-bit table TBL; as in
+// lookup table (`ProgramShape::lut3`) is three source selectors S1 <= S2 <= S3 and an 8-bit table TBL; as in
 // `normalize_lut`, only the constant one may occupy several slots, and the table depends on exactly the slots that
 // hold another source. An output is a source selector OUT.
 
@@ -78,16 +78,16 @@ z3::expr op_var(z3::context &ctx, int instr) {
     return bv_const(ctx, bv_name("OP", instr), kOpBits);
 }
 
-z3::expr selector_var(z3::context &ctx, const ProgramSpec &spec, int instr, int slot) {
-    return bv_const(ctx, bv_name(kSelectorNames[static_cast<std::size_t>(slot)], instr), spec.idx_bits());
+z3::expr selector_var(z3::context &ctx, const ProgramShape &shape, int instr, int slot) {
+    return bv_const(ctx, bv_name(kSelectorNames[static_cast<std::size_t>(slot)], instr), shape.idx_bits());
 }
 
 z3::expr table_var(z3::context &ctx, int instr) {
     return bv_const(ctx, bv_name("TBL", instr), kLutTableBits);
 }
 
-z3::expr output_selector_var(z3::context &ctx, const ProgramSpec &spec, int out_idx) {
-    return bv_const(ctx, output_selector_name(out_idx), spec.idx_bits());
+z3::expr output_selector_var(z3::context &ctx, const ProgramShape &shape, int out_idx) {
+    return bv_const(ctx, output_selector_name(out_idx), shape.idx_bits());
 }
 
 // `--encode-boolean`: the Boolean that stands for "the selector `selector` of instruction or output `idx` picks
@@ -121,8 +121,8 @@ z3::expr bv_val(ExprCache &cache, const PackedMask &mask) {
 }
 
 // The value of a source selector that picks `source`.
-z3::expr source_index(ExprCache &cache, const ProgramSpec &spec, int source) {
-    return bv_val(cache, static_cast<std::uint64_t>(source), spec.idx_bits());
+z3::expr source_index(ExprCache &cache, const ProgramShape &shape, int source) {
+    return bv_val(cache, static_cast<std::uint64_t>(source), shape.idx_bits());
 }
 
 z3::expr op_code_expr(ExprCache &cache, int code) {
@@ -193,31 +193,31 @@ z3::expr select_bv(ExprCache &cache, std::span<const z3::expr> values, const z3:
 }
 
 // `--force-useful`: an output or a later instruction reads the instruction `instr`.
-z3::expr useful_constraint(z3::context &ctx, ExprCache &cache, const ProgramSpec &spec, int instr) {
-    const z3::expr self = source_index(cache, spec, temp_source(instr, spec.num_inputs));
+z3::expr useful_constraint(z3::context &ctx, ExprCache &cache, const ProgramShape &shape, int instr) {
+    const z3::expr self = source_index(cache, shape, temp_source(instr, shape.num_inputs));
     z3::expr_vector useful(ctx);
-    for (int out_idx = 0; out_idx < spec.num_outputs; ++out_idx) {
-        useful.push_back(output_selector_var(ctx, spec, out_idx) == self);
+    for (int out_idx = 0; out_idx < shape.num_outputs; ++out_idx) {
+        useful.push_back(output_selector_var(ctx, shape, out_idx) == self);
     }
-    for (int next = instr + 1; next < spec.program_length; ++next) {
-        for (int slot = 0; slot < spec.operand_slots(); ++slot) {
-            useful.push_back(selector_var(ctx, spec, next, slot) == self);
+    for (int next = instr + 1; next < shape.program_length; ++next) {
+        for (int slot = 0; slot < shape.operand_slots(); ++slot) {
+            useful.push_back(selector_var(ctx, shape, next, slot) == self);
         }
     }
     return z3::mk_or(useful);
 }
 
 // Every output selects an existing source.
-void add_output_selector_constraints(z3::context &ctx, ExprCache &cache, const ProgramSpec &spec,
+void add_output_selector_constraints(z3::context &ctx, ExprCache &cache, const ProgramShape &shape,
                                      const EncodingOptions &options, std::vector<z3::expr> &constraints) {
-    const z3::expr last_source = source_index(cache, spec, spec.total_sources() - 1);
-    for (int out_idx = 0; out_idx < spec.num_outputs; ++out_idx) {
-        const z3::expr selector = output_selector_var(ctx, spec, out_idx);
+    const z3::expr last_source = source_index(cache, shape, shape.total_sources() - 1);
+    for (int out_idx = 0; out_idx < shape.num_outputs; ++out_idx) {
+        const z3::expr selector = output_selector_var(ctx, shape, out_idx);
         constraints.push_back(z3::ule(selector, last_source));
         if (!options.encode_boolean) continue;
-        for (int source = 0; source < spec.total_sources(); ++source) {
+        for (int source = 0; source < shape.total_sources(); ++source) {
             constraints.push_back(selector_bool(ctx, kOutputName, out_idx, static_cast<std::size_t>(source)) ==
-                                  (selector == source_index(cache, spec, source)));
+                                  (selector == source_index(cache, shape, source)));
         }
     }
 }
@@ -248,31 +248,32 @@ z3::expr lut_expr(ExprCache &cache, const z3::expr &table, std::span<const z3::e
     return rows(0, 0);
 }
 
-std::vector<z3::expr> build_lut_program(z3::context &ctx, ExprCache &cache, const ProgramSpec &spec,
+std::vector<z3::expr> build_lut_program(z3::context &ctx, ExprCache &cache, const ProgramShape &shape,
                                         const EncodingOptions &options) {
     std::vector<z3::expr> constraints;
-    const auto index = [&](int source) { return source_index(cache, spec, source); };
+    const auto index = [&](int source) { return source_index(cache, shape, source); };
     const z3::expr constant = index(kSourceConstantOne);
 
-    for (int instr = 0; instr < spec.program_length; ++instr) {
-        const int self = temp_source(instr, spec.num_inputs);
+    for (int instr = 0; instr < shape.program_length; ++instr) {
+        const int self = temp_source(instr, shape.num_inputs);
         const z3::expr table = table_var(ctx, instr);
         std::vector<z3::expr> selectors;
         selectors.reserve(kLutOperands);
-        for (int slot = 0; slot < kLutOperands; ++slot) selectors.push_back(selector_var(ctx, spec, instr, slot));
+        for (int slot = 0; slot < kLutOperands; ++slot)
+            selectors.push_back(selector_var(ctx, shape, instr, slot));
 
         if (options.force_ordered && instr > 0) {
             // (S3, S2, S1, TBL) ascends strictly, as in the canonical order of post-processing.
             z3::expr ordered = z3::ult(table_var(ctx, instr - 1), table);
             for (int slot = 0; slot < kLutOperands; ++slot) {
-                const z3::expr previous = selector_var(ctx, spec, instr - 1, slot);
+                const z3::expr previous = selector_var(ctx, shape, instr - 1, slot);
                 const z3::expr &current = selectors[static_cast<std::size_t>(slot)];
                 ordered = z3::ult(previous, current) || (previous == current && ordered);
             }
             constraints.push_back(ordered);
         }
 
-        if (options.force_useful) constraints.push_back(useful_constraint(ctx, cache, spec, instr));
+        if (options.force_useful) constraints.push_back(useful_constraint(ctx, cache, shape, instr));
 
         for (int slot = 0; slot < kLutOperands; ++slot) {
             const z3::expr &selector = selectors[static_cast<std::size_t>(slot)];
@@ -292,34 +293,34 @@ std::vector<z3::expr> build_lut_program(z3::context &ctx, ExprCache &cache, cons
         }
     }
 
-    add_output_selector_constraints(ctx, cache, spec, options, constraints);
+    add_output_selector_constraints(ctx, cache, shape, options, constraints);
     return constraints;
 }
 
-std::vector<z3::expr> build_gate_program(z3::context &ctx, ExprCache &cache, const ProgramSpec &spec,
+std::vector<z3::expr> build_gate_program(z3::context &ctx, ExprCache &cache, const ProgramShape &shape,
                                          const EncodingOptions &options) {
     std::vector<z3::expr> constraints;
-    const auto index = [&](int source) { return source_index(cache, spec, source); };
+    const auto index = [&](int source) { return source_index(cache, shape, source); };
     std::vector<z3::expr> ops;
     std::vector<z3::expr> src1s;
     std::vector<z3::expr> src2s;
-    ops.reserve(static_cast<std::size_t>(spec.program_length));
-    src1s.reserve(static_cast<std::size_t>(spec.program_length));
-    src2s.reserve(static_cast<std::size_t>(spec.program_length));
-    for (int instr = 0; instr < spec.program_length; ++instr) {
+    ops.reserve(static_cast<std::size_t>(shape.program_length));
+    src1s.reserve(static_cast<std::size_t>(shape.program_length));
+    src2s.reserve(static_cast<std::size_t>(shape.program_length));
+    for (int instr = 0; instr < shape.program_length; ++instr) {
         ops.push_back(op_var(ctx, instr));
-        src1s.push_back(selector_var(ctx, spec, instr, 0));
-        src2s.push_back(selector_var(ctx, spec, instr, 1));
+        src1s.push_back(selector_var(ctx, shape, instr, 0));
+        src2s.push_back(selector_var(ctx, shape, instr, 1));
     }
     // Z3 numbers expressions in the order of their creation, which shows in the SMT-LIB export and can steer the
     // solver, so the output selectors are declared here, next to the other variables of the program.
     std::vector<z3::expr> output_selectors;
-    for (int out_idx = 0; out_idx < spec.num_outputs; ++out_idx) {
-        output_selectors.push_back(output_selector_var(ctx, spec, out_idx));
+    for (int out_idx = 0; out_idx < shape.num_outputs; ++out_idx) {
+        output_selectors.push_back(output_selector_var(ctx, shape, out_idx));
     }
 
-    for (int instr = 0; instr < spec.program_length; ++instr) {
-        const int self = temp_source(instr, spec.num_inputs);
+    for (int instr = 0; instr < shape.program_length; ++instr) {
+        const int self = temp_source(instr, shape.num_inputs);
         const auto at = static_cast<std::size_t>(instr);
         const z3::expr &op = ops[at];
         const z3::expr &src1 = src1s[at];
@@ -336,7 +337,7 @@ std::vector<z3::expr> build_gate_program(z3::context &ctx, ExprCache &cache, con
             constraints.push_back(z3::implies((pre_src2 == src2) && (pre_src1 == src1), z3::ult(pre_rank, rank)));
         }
 
-        if (options.force_useful) constraints.push_back(useful_constraint(ctx, cache, spec, instr));
+        if (options.force_useful) constraints.push_back(useful_constraint(ctx, cache, shape, instr));
 
         if (options.encode_boolean) {
             for (int source = 0; source < self; ++source) {
@@ -355,17 +356,17 @@ std::vector<z3::expr> build_gate_program(z3::context &ctx, ExprCache &cache, con
         constraints.push_back(z3::ult(src1, src2) || ((op == op_code_expr(cache, kOpXor)) && (src1 == src2)));
     }
 
-    add_output_selector_constraints(ctx, cache, spec, options, constraints);
+    add_output_selector_constraints(ctx, cache, shape, options, constraints);
     return constraints;
 }
 
 // The value on `packed` of what the selector of operand `slot` of instruction `instr` picks among `values`.
 // `--encode-boolean` gives it a variable of its own, which `constrain_operand` ties to the selector Booleans.
 z3::expr operand_value(z3::context &ctx, ExprCache &cache, std::span<const z3::expr> values, unsigned width,
-                       const std::string &tag, const ProgramSpec &spec, const EncodingOptions &options, int instr,
+                       const std::string &tag, const ProgramShape &shape, const EncodingOptions &options, int instr,
                        int slot) {
     if (options.encode_boolean) return test_var(ctx, kOperandNames[static_cast<std::size_t>(slot)], tag, instr, width);
-    return select_bv(cache, values, selector_var(ctx, spec, instr, slot), spec.idx_bits(), options.balanced_select);
+    return select_bv(cache, values, selector_var(ctx, shape, instr, slot), shape.idx_bits(), options.balanced_select);
 }
 
 // `--encode-boolean`: `operand` equals `values[source]` if the selector `selector` of `idx` picks `source`.
@@ -376,7 +377,7 @@ z3::expr constrain_operand(z3::context &ctx, const char *selector, int idx, std:
 
 // The values of the constant, the inputs and every instruction of the program on `packed`, and of its outputs.
 PackedTestEncoding build_test(z3::context &ctx, ExprCache &cache, const PackedExamples &packed, const std::string &tag,
-                              const ProgramSpec &spec, const EncodingOptions &options) {
+                              const ProgramShape &shape, const EncodingOptions &options) {
     std::vector<z3::expr> constraints;
     std::vector<z3::expr> values;
     values.push_back(bv_val(cache, all_ones(packed.width)));
@@ -384,15 +385,15 @@ PackedTestEncoding build_test(z3::context &ctx, ExprCache &cache, const PackedEx
         values.push_back(bv_val(cache, input_mask));
     }
 
-    for (int instr = 0; instr < spec.program_length; ++instr) {
+    for (int instr = 0; instr < shape.program_length; ++instr) {
         const auto operand = [&](int slot) {
-            return operand_value(ctx, cache, values, packed.width, tag, spec, options, instr, slot);
+            return operand_value(ctx, cache, values, packed.width, tag, shape, options, instr, slot);
         };
         const auto constrain = [&](int slot, std::size_t source, const z3::expr &value) {
             constraints.push_back(
                 constrain_operand(ctx, kSelectorNames[static_cast<std::size_t>(slot)], instr, source, value, values));
         };
-        if (spec.lut3) {
+        if (shape.lut3) {
             std::vector<z3::expr> operand_values;
             operand_values.reserve(kLutOperands);
             for (int slot = 0; slot < kLutOperands; ++slot) {
@@ -423,9 +424,9 @@ PackedTestEncoding build_test(z3::context &ctx, ExprCache &cache, const PackedEx
     }
 
     std::vector<z3::expr> outputs;
-    for (int out_idx = 0; out_idx < spec.num_outputs; ++out_idx) {
+    for (int out_idx = 0; out_idx < shape.num_outputs; ++out_idx) {
         if (!options.encode_boolean) {
-            outputs.push_back(select_bv(cache, values, output_selector_var(ctx, spec, out_idx), spec.idx_bits(),
+            outputs.push_back(select_bv(cache, values, output_selector_var(ctx, shape, out_idx), shape.idx_bits(),
                                         options.balanced_select));
             continue;
         }
@@ -450,15 +451,15 @@ int model_value(const z3::model &model, const z3::expr &variable) {
 
 }  // namespace
 
-std::vector<z3::expr> build_program(z3::context &ctx, const ProgramSpec &spec, const EncodingOptions &options,
+std::vector<z3::expr> build_program(z3::context &ctx, const ProgramShape &shape, const EncodingOptions &options,
                                     ProfileData *profile) {
     const auto start = Clock::now();
     ExprCache cache(ctx, profile);
-    if (spec.num_inputs <= 0 || spec.num_outputs <= 0 || spec.program_length < 0) {
-        throw std::runtime_error("invalid program spec");
+    if (shape.num_inputs <= 0 || shape.num_outputs <= 0 || shape.program_length < 0) {
+        throw std::runtime_error("invalid program shape");
     }
     std::vector<z3::expr> constraints =
-        spec.lut3 ? build_lut_program(ctx, cache, spec, options) : build_gate_program(ctx, cache, spec, options);
+        shape.lut3 ? build_lut_program(ctx, cache, shape, options) : build_gate_program(ctx, cache, shape, options);
     if (profile != nullptr) {
         profile->structure_encoding_seconds += elapsed_seconds(start);
         profile->structure_constraints += constraints.size();
@@ -467,9 +468,9 @@ std::vector<z3::expr> build_program(z3::context &ctx, const ProgramSpec &spec, c
 }
 
 PackedTestEncoding build_packed_test(z3::context &ctx, std::span<const PackedMask> input_masks, const std::string &tag,
-                                     const ProgramSpec &spec, const EncodingOptions &options, ProfileData *profile) {
-    if (input_masks.size() != static_cast<std::size_t>(spec.num_inputs)) {
-        throw std::runtime_error("packed test input count does not match program spec");
+                                     const ProgramShape &shape, const EncodingOptions &options, ProfileData *profile) {
+    if (input_masks.size() != static_cast<std::size_t>(shape.num_inputs)) {
+        throw std::runtime_error("packed test input count does not match program shape");
     }
     if (input_masks.empty()) {
         throw std::runtime_error("packed test inputs must be non-empty");
@@ -483,7 +484,7 @@ PackedTestEncoding build_packed_test(z3::context &ctx, std::span<const PackedMas
         }
     }
     ExprCache cache(ctx, profile);
-    return build_test(ctx, cache, packed, tag, spec, options);
+    return build_test(ctx, cache, packed, tag, shape, options);
 }
 
 z3::expr packed_mask_value(z3::context &ctx, const PackedMask &mask) {
@@ -491,17 +492,17 @@ z3::expr packed_mask_value(z3::context &ctx, const PackedMask &mask) {
     return bv_val(cache, mask);
 }
 
-std::vector<z3::expr> build_assumption_constraints(z3::context &ctx, const ProgramSpec &spec,
+std::vector<z3::expr> build_assumption_constraints(z3::context &ctx, const ProgramShape &shape,
                                                    const Assumptions &assumptions) {
     std::vector<z3::expr> constraints;
-    const auto index = [&](int source) { return ctx.bv_val(source, spec.idx_bits()); };
+    const auto index = [&](int source) { return ctx.bv_val(source, shape.idx_bits()); };
     for (const auto &assumed : assumptions.instructions) {
         // An assumption states what the instruction computes; operand order is the encoding's business.
-        if (spec.lut3) {
+        if (shape.lut3) {
             const Instruction lut = to_lut(assumed.instr);
             const std::array<int, kLutOperands> sources{lut.s1, lut.s2, lut.s3};
             for (int slot = 0; slot < kLutOperands; ++slot) {
-                constraints.push_back(selector_var(ctx, spec, assumed.instr_idx, slot) ==
+                constraints.push_back(selector_var(ctx, shape, assumed.instr_idx, slot) ==
                                       index(sources[static_cast<std::size_t>(slot)]));
             }
             constraints.push_back(table_var(ctx, assumed.instr_idx) == ctx.bv_val(lut.table, kLutTableBits));
@@ -509,11 +510,11 @@ std::vector<z3::expr> build_assumption_constraints(z3::context &ctx, const Progr
         }
         const Instruction instr = encoding_operand_order(assumed.instr);
         constraints.push_back(op_var(ctx, assumed.instr_idx) == ctx.bv_val(instr.op, kOpBits));
-        constraints.push_back(selector_var(ctx, spec, assumed.instr_idx, 0) == index(instr.s1));
-        constraints.push_back(selector_var(ctx, spec, assumed.instr_idx, 1) == index(instr.s2));
+        constraints.push_back(selector_var(ctx, shape, assumed.instr_idx, 0) == index(instr.s1));
+        constraints.push_back(selector_var(ctx, shape, assumed.instr_idx, 1) == index(instr.s2));
     }
     for (const auto &output : assumptions.outputs) {
-        constraints.push_back(output_selector_var(ctx, spec, output.out_idx) == index(output.source));
+        constraints.push_back(output_selector_var(ctx, shape, output.out_idx) == index(output.source));
     }
     return constraints;
 }
@@ -524,10 +525,10 @@ void add_exprs(z3::solver &solver, std::span<const z3::expr> exprs) {
 }
 
 void add_example_constraints(z3::context &ctx, z3::solver &solver, std::span<const Example> examples,
-                             const std::string &tag, const ProgramSpec &spec, const EncodingOptions &options,
+                             const std::string &tag, const ProgramShape &shape, const EncodingOptions &options,
                              ProfileData *profile) {
     const auto packing_start = Clock::now();
-    const PackedExamples packed = pack_examples(examples, spec.num_inputs, spec.num_outputs);
+    const PackedExamples packed = pack_examples(examples, shape.num_inputs, shape.num_outputs);
     if (profile != nullptr) {
         profile->example_packing_seconds += elapsed_seconds(packing_start);
         profile->packed_examples += examples.size();
@@ -535,7 +536,7 @@ void add_example_constraints(z3::context &ctx, z3::solver &solver, std::span<con
 
     const auto encoding_start = Clock::now();
     ExprCache cache(ctx, profile);
-    const auto [constraints, outputs] = build_test(ctx, cache, packed, tag, spec, options);
+    const auto [constraints, outputs] = build_test(ctx, cache, packed, tag, shape, options);
     add_exprs(solver, constraints);
     for (std::size_t out_idx = 0; out_idx < outputs.size(); ++out_idx) {
         const z3::expr expected = bv_val(cache, packed.output_values[out_idx]);
@@ -553,12 +554,14 @@ void add_example_constraints(z3::context &ctx, z3::solver &solver, std::span<con
     }
 }
 
-Program extract_program(z3::context &ctx, const z3::model &model, const ProgramSpec &spec) {
-    const auto selected = [&](int instr, int slot) { return model_value(model, selector_var(ctx, spec, instr, slot)); };
+Program extract_program(z3::context &ctx, const z3::model &model, const ProgramShape &shape) {
+    const auto selected = [&](int instr, int slot) {
+        return model_value(model, selector_var(ctx, shape, instr, slot));
+    };
     Program program;
-    program.instrs.reserve(static_cast<std::size_t>(spec.program_length));
-    for (int instr = 0; instr < spec.program_length; ++instr) {
-        if (spec.lut3) {
+    program.instrs.reserve(static_cast<std::size_t>(shape.program_length));
+    for (int instr = 0; instr < shape.program_length; ++instr) {
+        if (shape.lut3) {
             program.instrs.push_back({.op = kOpLut,
                                       .s1 = selected(instr, 0),
                                       .s2 = selected(instr, 1),
@@ -570,9 +573,9 @@ Program extract_program(z3::context &ctx, const z3::model &model, const ProgramS
                 {.op = known_op(op) ? op : -1, .s1 = selected(instr, 0), .s2 = selected(instr, 1)});
         }
     }
-    program.outputs.reserve(static_cast<std::size_t>(spec.num_outputs));
-    for (int out_idx = 0; out_idx < spec.num_outputs; ++out_idx) {
-        program.outputs.push_back(model_value(model, output_selector_var(ctx, spec, out_idx)));
+    program.outputs.reserve(static_cast<std::size_t>(shape.num_outputs));
+    for (int out_idx = 0; out_idx < shape.num_outputs; ++out_idx) {
+        program.outputs.push_back(model_value(model, output_selector_var(ctx, shape, out_idx)));
     }
     return program;
 }

@@ -117,7 +117,7 @@ std::filesystem::path datasets_directory() {
     throw std::runtime_error("Could not locate datasets directory");
 }
 
-nlohmann::json load_dataset_spec(const std::string &name) {
+nlohmann::json load_builtin_dataset_json(const std::string &name) {
     if (name.empty() || name.contains('/') || name.contains('\\') || name.contains("..")) {
         throw std::runtime_error(std::format("unknown dataset: {}", name));
     }
@@ -129,9 +129,9 @@ nlohmann::json load_dataset_spec(const std::string &name) {
     if (!in) {
         throw std::runtime_error(std::format("unknown dataset: {}", name));
     }
-    nlohmann::json spec;
-    in >> spec;
-    return spec;
+    nlohmann::json specification;
+    in >> specification;
+    return specification;
 }
 
 std::int64_t eval_scalar(const Expr &expr, const EvalEnv &env) {
@@ -582,11 +582,11 @@ std::int64_t last_value(std::int64_t start, std::int64_t end) {
     return end <= start ? start : end - 1;
 }
 
-// The expressions of the object `spec[key]`, by the name of the variable that each defines.
-std::unordered_map<std::string, std::string> read_lets(const nlohmann::json &spec, const char *key) {
+// The expressions of the object `specification[key]`, by the name of the variable that each defines.
+std::unordered_map<std::string, std::string> read_lets(const nlohmann::json &specification, const char *key) {
     std::unordered_map<std::string, std::string> lets;
-    if (!spec.contains(key)) return lets;
-    for (const auto &[name, expr_json] : spec.at(key).items()) {
+    if (!specification.contains(key)) return lets;
+    for (const auto &[name, expr_json] : specification.at(key).items()) {
         lets.emplace(name, expr_json.is_string() ? expr_json.get<std::string>() : expr_json.dump());
     }
     return lets;
@@ -599,18 +599,19 @@ std::size_t saturating_mul(std::size_t lhs, std::size_t rhs) {
     return lhs * rhs;
 }
 
-std::shared_ptr<QuantifiedSpec> compile_dataset_spec(const nlohmann::json &spec, const nlohmann::json &description) {
-    auto compiled = std::make_shared<QuantifiedSpec>();
+std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const nlohmann::json &specification,
+                                                                          const nlohmann::json &description) {
+    auto compiled = std::make_shared<QuantifiedSpecification>();
     EvalEnv &env = compiled->env;
 
-    if (spec.contains("params")) {
-        for (const auto &[name, param_def] : spec.at("params").items()) {
+    if (specification.contains("params")) {
+        for (const auto &[name, param_def] : specification.at("params").items()) {
             const std::size_t slot = env.ensure_scalar_slot(name);
             env.scalars[slot] = read_param_value(description, param_def);
         }
     }
 
-    const std::unordered_map<std::string, std::string> raw_static_lets = read_lets(spec, "let");
+    const std::unordered_map<std::string, std::string> raw_static_lets = read_lets(specification, "let");
     const auto no_tuples = [](const std::string &name) -> std::size_t {
         throw std::runtime_error(std::format("Tuple variable '{}' is not available in static context", name));
     };
@@ -654,25 +655,25 @@ std::shared_ptr<QuantifiedSpec> compile_dataset_spec(const nlohmann::json &spec,
         throw std::runtime_error("Expected integer, boolean, or expression string in the Dataset JSON");
     };
 
-    if (spec.contains("constraints")) {
-        for (const auto &constraint : spec.at("constraints")) {
+    if (specification.contains("constraints")) {
+        for (const auto &constraint : specification.at("constraints")) {
             if (eval_static_expr(constraint.at("check")) == 0) {
                 throw std::runtime_error(constraint.at("error").get<std::string>());
             }
         }
     }
 
-    compiled->num_inputs = static_cast<int>(eval_static_expr(spec.at("num_inputs")));
-    compiled->num_outputs = static_cast<int>(eval_static_expr(spec.at("num_outputs")));
-    const int default_budget = spec.contains("instructions")
-                                   ? static_cast<int>(eval_static_expr(spec.at("instructions")))
+    compiled->num_inputs = static_cast<int>(eval_static_expr(specification.at("num_inputs")));
+    compiled->num_outputs = static_cast<int>(eval_static_expr(specification.at("num_outputs")));
+    const int default_budget = specification.contains("instructions")
+                                   ? static_cast<int>(eval_static_expr(specification.at("instructions")))
                                    : kDefaultInstructionBudget;
     compiled->instruction_budget = description.contains("instructions")
                                        ? static_cast<int>(eval_static_expr(description.at("instructions")))
                                        : default_budget;
 
-    if (spec.contains("forall")) {
-        for (const auto &q_json : spec.at("forall")) {
+    if (specification.contains("forall")) {
+        for (const auto &q_json : specification.at("forall")) {
             const std::string var_name = q_json.at("var").get<std::string>();
             if (q_json.contains("range")) {
                 const auto &range = q_json.at("range");
@@ -714,7 +715,7 @@ std::shared_ptr<QuantifiedSpec> compile_dataset_spec(const nlohmann::json &spec,
         }
     }
 
-    const std::unordered_map<std::string, std::string> raw_row_lets = read_lets(spec, "let_row");
+    const std::unordered_map<std::string, std::string> raw_row_lets = read_lets(specification, "let_row");
 
     std::set<std::string> compiling_row;
 
@@ -753,13 +754,13 @@ std::shared_ptr<QuantifiedSpec> compile_dataset_spec(const nlohmann::json &spec,
         return parser.parse();
     };
 
-    if (spec.contains("where")) {
-        compiled->where = compile_row_expr(spec.at("where"));
+    if (specification.contains("where")) {
+        compiled->where = compile_row_expr(specification.at("where"));
     }
-    for (const auto &in_expr : spec.at("inputs")) {
+    for (const auto &in_expr : specification.at("inputs")) {
         compiled->inputs.push_back(compile_row_expr(in_expr));
     }
-    for (const auto &out_expr : spec.at("outputs")) {
+    for (const auto &out_expr : specification.at("outputs")) {
         compiled->outputs.push_back(compile_row_expr(out_expr));
     }
     return compiled;
@@ -767,9 +768,9 @@ std::shared_ptr<QuantifiedSpec> compile_dataset_spec(const nlohmann::json &spec,
 
 // Calls `visit` with `scratch` set to every quantifier assignment; the first quantifier varies slowest.
 template <typename Visit>
-void for_each_point(const QuantifiedSpec &spec, EvalEnv &scratch, const Visit &visit) {
-    const auto run = [&spec, &visit, &scratch](this const auto &self, std::size_t q_idx) -> void {
-        if (q_idx == spec.quantifiers.size()) {
+void for_each_point(const QuantifiedSpecification &specification, EvalEnv &scratch, const Visit &visit) {
+    const auto run = [&specification, &visit, &scratch](this const auto &self, std::size_t q_idx) -> void {
+        if (q_idx == specification.quantifiers.size()) {
             visit(scratch);
             return;
         }
@@ -801,7 +802,7 @@ void for_each_point(const QuantifiedSpec &spec, EvalEnv &scratch, const Visit &v
                     fill(0);
                 }
             },
-            spec.quantifiers[q_idx].spec);
+            specification.quantifiers[q_idx].domain);
     };
     run(0);
 }
@@ -848,10 +849,10 @@ std::vector<std::string> available_dataset_names() {
 }
 
 nlohmann::json default_dataset_json(const std::string &name) {
-    const nlohmann::json spec = load_dataset_spec(name);
-    nlohmann::json description = spec.value("defaults", nlohmann::json::object());
+    const nlohmann::json specification = load_builtin_dataset_json(name);
+    nlohmann::json description = specification.value("defaults", nlohmann::json::object());
     description["type"] = name;
-    description["instructions"] = spec.value("instructions", kDefaultInstructionBudget);
+    description["instructions"] = specification.value("instructions", kDefaultInstructionBudget);
     return description;
 }
 
@@ -859,7 +860,7 @@ std::int64_t evaluate_scalar(const Expr &expr, const EvalEnv &env) {
     return eval_scalar(expr, env);
 }
 
-std::optional<Example> QuantifiedSpec::evaluate_point(EvalEnv &scratch) const {
+std::optional<Example> QuantifiedSpecification::evaluate_point(EvalEnv &scratch) const {
     for (const auto &[slot, ast] : row_lets) {
         scratch.scalars[slot] = eval_scalar(*ast, scratch);
     }
@@ -877,7 +878,7 @@ std::optional<Example> QuantifiedSpec::evaluate_point(EvalEnv &scratch) const {
     return make_example(std::move(in_bits), std::move(out_bits), num_inputs, num_outputs);
 }
 
-void QuantifiedSpec::assign_random(EvalEnv &scratch, std::mt19937_64 &rng) const {
+void QuantifiedSpecification::assign_random(EvalEnv &scratch, std::mt19937_64 &rng) const {
     auto pick = [&](std::int64_t start, std::int64_t end) {
         return std::uniform_int_distribution<std::int64_t>(start, last_value(start, end))(rng);
     };
@@ -897,15 +898,15 @@ void QuantifiedSpec::assign_random(EvalEnv &scratch, std::mt19937_64 &rng) const
                     }
                 }
             },
-            quantifier.spec);
+            quantifier.domain);
     }
 }
 
 namespace {
 
 // Moves every quantified variable to the low or high end of its domain.
-void assign_corner(const QuantifiedSpec &spec, EvalEnv &env, bool high) {
-    for (const Quantifier &quantifier : spec.quantifiers) {
+void assign_corner(const QuantifiedSpecification &specification, EvalEnv &env, bool high) {
+    for (const Quantifier &quantifier : specification.quantifiers) {
         std::visit(
             [&](const auto &q) {
                 using T = std::decay_t<decltype(q)>;
@@ -917,7 +918,7 @@ void assign_corner(const QuantifiedSpec &spec, EvalEnv &env, bool high) {
                     env.tuples[q.tuple_slot].assign(q.size, high ? last_value(q.start, q.end) : q.start);
                 }
             },
-            quantifier.spec);
+            quantifier.domain);
     }
 }
 
@@ -928,25 +929,25 @@ constexpr std::size_t kSeedExtraAttempts = 256;
 
 }  // namespace
 
-std::vector<Example> seed_basis(const QuantifiedSpec &spec, std::size_t count, unsigned seed) {
+std::vector<Example> seed_basis(const QuantifiedSpecification &specification, std::size_t count, unsigned seed) {
     std::vector<Example> basis;
     std::set<boost::dynamic_bitset<>> seen;
-    EvalEnv env = spec.env;
+    EvalEnv env = specification.env;
     count = std::max<std::size_t>(count, 1);
 
     auto add_current = [&]() {
         if (basis.size() >= count) return;
-        std::optional<Example> example = spec.evaluate_point(env);
+        std::optional<Example> example = specification.evaluate_point(env);
         if (!example.has_value()) return;
         if (seen.insert(example->inputs).second) basis.push_back(std::move(*example));
     };
 
     for (const bool high : {false, true}) {
-        assign_corner(spec, env, high);
+        assign_corner(specification, env, high);
         add_current();
     }
     // Single-variable and single-cell deviations from each corner exercise every quantifier position.
-    for (const Quantifier &quantifier : spec.quantifiers) {
+    for (const Quantifier &quantifier : specification.quantifiers) {
         std::visit(
             [&](const auto &q) {
                 using T = std::decay_t<decltype(q)>;
@@ -954,14 +955,14 @@ std::vector<Example> seed_basis(const QuantifiedSpec &spec, std::size_t count, u
                     const std::int64_t low = q.start;
                     const std::int64_t high = last_value(q.start, q.end);
                     for (const bool base_high : {false, true}) {
-                        assign_corner(spec, env, base_high);
+                        assign_corner(specification, env, base_high);
                         env.scalars[q.slot] = base_high ? low : high;
                         add_current();
                     }
                 } else if constexpr (std::is_same_v<T, Quantifier::Values>) {
                     if (!q.values.empty()) {
                         for (const bool base_high : {false, true}) {
-                            assign_corner(spec, env, base_high);
+                            assign_corner(specification, env, base_high);
                             env.scalars[q.slot] = base_high ? q.values.front() : q.values.back();
                             add_current();
                         }
@@ -971,38 +972,39 @@ std::vector<Example> seed_basis(const QuantifiedSpec &spec, std::size_t count, u
                     const std::int64_t high = last_value(q.start, q.end);
                     for (const bool base_high : {false, true}) {
                         for (std::size_t cell = 0; cell < q.size; ++cell) {
-                            assign_corner(spec, env, base_high);
+                            assign_corner(specification, env, base_high);
                             env.tuples[q.tuple_slot][cell] = base_high ? low : high;
                             add_current();
                         }
                     }
                 }
             },
-            quantifier.spec);
+            quantifier.domain);
     }
 
     std::mt19937_64 rng(seed);
     const std::size_t max_attempts = count * kSeedAttemptsPerExample + kSeedExtraAttempts;
     for (std::size_t attempt = 0; attempt < max_attempts && basis.size() < count; ++attempt) {
-        spec.assign_random(env, rng);
+        specification.assign_random(env, rng);
         add_current();
     }
     return basis;
 }
 
 Dataset build_dataset_from_json(const nlohmann::json &description, const DatasetLoadOptions &options) {
-    nlohmann::json spec;
+    nlohmann::json specification;
     if (description.contains("forall")) {
-        spec = description;
+        specification = description;
     } else {
         if (!description.contains("type")) {
             throw std::runtime_error("a Dataset JSON without examples must contain a type");
         }
         const std::string name = description.at("type").get<std::string>();
-        spec = load_dataset_spec(name);
+        specification = load_builtin_dataset_json(name);
     }
 
-    const std::shared_ptr<QuantifiedSpec> compiled = compile_dataset_spec(spec, description);
+    const std::shared_ptr<QuantifiedSpecification> compiled =
+        compile_quantified_specification(specification, description);
     Dataset dataset{
         .examples = {},
         .num_inputs = compiled->num_inputs,

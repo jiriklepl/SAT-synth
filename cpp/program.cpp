@@ -617,8 +617,8 @@ void emit_program_blif(std::ostream &out, const Program &program, int num_inputs
     out << ".end\n";
 }
 
-void export_spec_blif(std::ostream &out, std::span<const Example> examples, int num_inputs, int num_outputs) {
-    emit_blif_header(out, "spec", num_inputs, static_cast<std::size_t>(num_outputs));
+void export_dataset_blif(std::ostream &out, std::span<const Example> examples, int num_inputs, int num_outputs) {
+    emit_blif_header(out, "dataset", num_inputs, static_cast<std::size_t>(num_outputs));
 
     for (int out_idx = 0; out_idx < num_outputs; ++out_idx) {
         out << ".names";

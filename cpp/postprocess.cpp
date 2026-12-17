@@ -22,13 +22,13 @@
 
 namespace {
 
-struct GeneratorSpec {
+struct GeneratorEntry {
     PostProcessGenerator id;
     void (*generate)(GeneratorContext &context, GeneratorRun &run);
 };
 
 // Cheap generators run first; their candidates also shield the SAT-based one from duplicate work.
-constexpr std::array<GeneratorSpec, kPostProcessGeneratorCount> kGenerators{{
+constexpr std::array<GeneratorEntry, kPostProcessGeneratorCount> kGenerators{{
     {PostProcessGenerator::Substitution, generate_substitution_candidates},
     {PostProcessGenerator::OutputSelect, generate_output_select_candidates},
     {PostProcessGenerator::Replacement, generate_replacement_candidates},
@@ -37,9 +37,9 @@ constexpr std::array<GeneratorSpec, kPostProcessGeneratorCount> kGenerators{{
 
 std::string score_phase_summary(const PostProcessScorePhase &phase) {
     std::string summary;
-    for (const PostProcessScoreMetricSpec &spec : phase) {
-        std::format_to(std::back_inserter(summary), "{}{}{}", summary.empty() ? "" : ",", spec.descending ? "-" : "",
-                       post_process_score_metric_name(spec.metric));
+    for (const PostProcessScoreTerm &term : phase) {
+        std::format_to(std::back_inserter(summary), "{}{}{}", summary.empty() ? "" : ",", term.descending ? "-" : "",
+                       post_process_score_metric_name(term.metric));
     }
     return summary;
 }
@@ -91,7 +91,7 @@ struct Search {
         };
 
         std::vector<Program> candidates;
-        for (const GeneratorSpec &generator : kGenerators) {
+        for (const GeneratorEntry &generator : kGenerators) {
             GeneratorRun run(context, generator.id);
             generator.generate(context, run);
             log(options.logger, log_level::kTrace, "Post-process generator {} proposed {} candidates",

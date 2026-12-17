@@ -16,18 +16,18 @@
 #include <string>
 #include <vector>
 
-// Proves (or refutes) that a concrete straight-line `Program` realises a quantified dataset spec for *every*
+// Proves (or refutes) that a concrete straight-line `Program` realises a Quantified specification for *every*
 // assignment of the `forall` variables, using only quantifier-free bit-vector Z3 queries.
 //
-// The spec is lowered once at construction (quantified variables become fixed-width bit-vector constants, the
+// The specification is lowered once at construction (quantified variables become fixed-width bit-vector constants, the
 // `inputs` / `outputs` emitters become Boolean expressions plus "care" bits for `null` outputs). Each query then
 // instantiates the candidate program as plain Boolean gates and asks Z3 for an assignment on which some cared-for
 // output differs: a combinational miter.
 class SymbolicVerifier {
 public:
-    explicit SymbolicVerifier(std::shared_ptr<const QuantifiedSpec> spec);
+    explicit SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification> specification);
 
-    // Returns up to `max_counterexamples` distinct spec rows on which `program` is wrong; empty means proven.
+    // Returns up to `max_counterexamples` distinct Examples on which `program` is wrong; empty means proven.
     // Throws std::runtime_error if Z3 gives up (unless `timeout_ms` was set and `timed_out != nullptr`).
     std::vector<Example> find_counterexamples(const Program &program, std::size_t max_counterexamples = 1,
                                               std::optional<int> timeout_ms = std::nullopt,
@@ -41,7 +41,7 @@ private:
         z3::expr raw;  // narrow bit-vector variable actually seen by the solver
     };
 
-    std::shared_ptr<const QuantifiedSpec> spec_;
+    std::shared_ptr<const QuantifiedSpecification> specification_;
     z3::context ctx_;
     z3::solver solver_;
     std::vector<VarBinding> bindings_;
@@ -56,7 +56,8 @@ private:
 constexpr std::size_t kOracleCounterexamples = 4;
 
 // Unified candidate verification oracle combining fast 64-bit word-parallel simulation on the active
-// `PackedExamples` basis with exact symbolic miter verification for unmaterialized quantified specs.
+// `PackedExamples` basis with exact symbolic miter verification for Quantified specifications that are not
+// Materialized.
 class VerificationOracle {
 public:
     VerificationOracle(std::span<const Example> initial_examples, int num_inputs, int num_outputs,

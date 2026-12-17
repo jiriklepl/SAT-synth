@@ -246,16 +246,16 @@ Assumptions load_assumptions(const CliOptions &cli, const Dataset &dataset, std:
         return {};
     }
 
-    const ProgramSpec spec = make_program_spec(dataset, cli.lut3);
+    const ProgramShape shape = make_program_shape(dataset, cli.lut3);
     if (cli.assume_path == "-") {
-        return parse_assumptions(in, spec);
+        return parse_assumptions(in, shape);
     }
 
     std::ifstream file(cli.assume_path);
     if (!file) {
         throw std::runtime_error(std::format("Assume file not found: {}", cli.assume_path));
     }
-    return parse_assumptions(file, spec);
+    return parse_assumptions(file, shape);
 }
 
 }  // namespace
@@ -374,7 +374,7 @@ int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ost
             return exit_with_profile(kExitSuccess);
         }
         if (cli.make_blif) {
-            export_spec_blif(out, dataset.examples, dataset.num_inputs, dataset.num_outputs);
+            export_dataset_blif(out, dataset.examples, dataset.num_inputs, dataset.num_outputs);
             return exit_with_profile(kExitSuccess);
         }
 

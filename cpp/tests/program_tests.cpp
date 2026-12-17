@@ -88,7 +88,7 @@ TEST_CASE("program BLIF emission matches supported logic gates") {
     REQUIRE_THROWS(emit_program_blif(emitted, duplicate_and, 1));
 }
 
-TEST_CASE("spec BLIF export emits truth table and rejects don't-cares") {
+TEST_CASE("Dataset BLIF export emits truth table and rejects don't-cares") {
     std::vector<Example> examples = {
         make_example("00", "0"),
         make_example("01", "1"),
@@ -96,12 +96,11 @@ TEST_CASE("spec BLIF export emits truth table and rejects don't-cares") {
         make_example("11", "0"),
     };
     std::ostringstream emitted;
-    export_spec_blif(emitted, examples, 2, 1);
-    REQUIRE(emitted.str() ==
-            ".model spec\n.inputs I0 I1\n.outputs OUT0\n.names I0 I1 OUT0\n01 1\n10 1\n.end\n");
+    export_dataset_blif(emitted, examples, 2, 1);
+    REQUIRE(emitted.str() == ".model dataset\n.inputs I0 I1\n.outputs OUT0\n.names I0 I1 OUT0\n01 1\n10 1\n.end\n");
 
     std::vector<Example> dont_care = {make_example({false}, {std::nullopt})};
-    REQUIRE_THROWS(export_spec_blif(emitted, dont_care, 1, 1));
+    REQUIRE_THROWS(export_dataset_blif(emitted, dont_care, 1, 1));
 }
 
 TEST_CASE("packed verification accepts valid XOR and reports mismatches") {
@@ -154,11 +153,11 @@ TEST_CASE("packed verification handles more than one mask word") {
     REQUIRE(mismatches == expected);
 }
 
-TEST_CASE("program spec computes source counts and bit widths") {
-    REQUIRE(ProgramSpec{2, 1, 0}.total_sources() == 3);
-    REQUIRE(ProgramSpec{2, 1, 0}.idx_bits() == 2);
-    REQUIRE(ProgramSpec{3, 2, 5}.total_sources() == 9);
-    REQUIRE(ProgramSpec{3, 2, 5}.idx_bits() == 4);
+TEST_CASE("program shape computes source counts and bit widths") {
+    REQUIRE(ProgramShape{2, 1, 0}.total_sources() == 3);
+    REQUIRE(ProgramShape{2, 1, 0}.idx_bits() == 2);
+    REQUIRE(ProgramShape{3, 2, 5}.total_sources() == 9);
+    REQUIRE(ProgramShape{3, 2, 5}.idx_bits() == 4);
 }
 
 TEST_CASE("source parsing tells malformed indices from indices out of range") {

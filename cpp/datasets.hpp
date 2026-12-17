@@ -28,7 +28,7 @@ struct Example {
     void push_output(std::optional<bool> value);
 };
 
-struct QuantifiedSpec;
+struct QuantifiedSpecification;
 
 constexpr std::size_t kDefaultMaxMaterializedExamples = 65536;
 constexpr std::size_t kExportMaxMaterializedExamples = std::size_t{1} << 22U;
@@ -40,8 +40,8 @@ struct Dataset {
     int num_inputs = 0;
     int num_outputs = 0;
     int instruction_budget = kDefaultInstructionBudget;
-    // Present for datasets generated from a declarative `forall` spec.
-    std::shared_ptr<const QuantifiedSpec> quantified;
+    // Present for a Dataset given by a Quantified specification.
+    std::shared_ptr<const QuantifiedSpecification> quantified;
     bool fully_materialized = true;
     std::size_t domain_size = 0;
 };

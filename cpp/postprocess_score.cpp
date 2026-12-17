@@ -190,9 +190,9 @@ ProgramScore score_program(const Program &program, int num_inputs, const PackedE
 
     ProgramScore score;
     score.parts.reserve(phase.size());
-    for (const PostProcessScoreMetricSpec &spec : phase) {
-        MetricValue value = evaluate(spec.metric);
-        if (spec.descending) {
+    for (const PostProcessScoreTerm &term : phase) {
+        MetricValue value = evaluate(term.metric);
+        if (term.descending) {
             for (double &component : value) component = -component;
         }
         score.parts.push_back(std::move(value));
