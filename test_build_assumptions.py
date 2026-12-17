@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from build_assumptions import build_assumption_lines, read_dump
+from build_assumptions import build_reference_program, read_dump
 
 _ROOT = Path(__file__).resolve().parent
 _SCRIPT = _ROOT / "build_assumptions.py"
@@ -60,7 +60,7 @@ def _required_instructions(program: str) -> int:
     return int(next(line.split(":")[1] for line in program.splitlines() if line.startswith("# required-instructions:")))
 
 
-def _eval_assumption_lines(lines: list[str], inputs: list[bool], num_outputs: int) -> list[bool]:
+def _eval_program_lines(lines: list[str], inputs: list[bool], num_outputs: int) -> list[bool]:
     values: dict[str, bool] = {"1": True}
     values.update({f"I{idx}": value for idx, value in enumerate(inputs)})
     outputs: list[bool | None] = [None] * num_outputs
@@ -87,7 +87,7 @@ def _eval_assumption_lines(lines: list[str], inputs: list[bool], num_outputs: in
             raise AssertionError(f"Unexpected operator: {op}")
 
     if any(output is None for output in outputs):
-        raise AssertionError("Missing output in assumption lines")
+        raise AssertionError("Missing Output in the program")
     return [bool(output) for output in outputs]
 
 
@@ -169,6 +169,11 @@ class ReferenceProgramTests(unittest.TestCase):
         self.assertGreater(_required_instructions(program), 28)
         self.assert_passes_assume(program, ["--dataset", "life-compressed"])
 
+    def test_help_says_that_the_output_is_a_reference_program(self) -> None:
+        usage = " ".join(self.build("--help").split())
+        self.assertIn("--output OUTPUT Write the Reference program to this file instead of stdout", usage)
+        self.assertNotIn("assumption", usage.replace("build_assumptions.py", ""))
+
     def test_help_calls_the_circuit_strategy_a_hand_written_program(self) -> None:
         usage = " ".join(self.build("--help").split())
         self.assertIn("--strategy {circuit,dnf} Use the hand-written Program of --dataset", usage)
@@ -196,7 +201,7 @@ class ReferenceProgramTests(unittest.TestCase):
                 self.assertEqual(result.returncode != 0, name in _NOT_MATERIALIZED, result.stderr)
 
 
-class BuildAssumptionLinesTests(unittest.TestCase):
+class BuildReferenceProgramTests(unittest.TestCase):
     def test_dnf_matches_examples(self) -> None:
         examples = [
             {"inputs": [False, False], "outputs": [False]},
@@ -204,30 +209,34 @@ class BuildAssumptionLinesTests(unittest.TestCase):
             {"inputs": [True, False], "outputs": [True]},
             {"inputs": [True, True], "outputs": [False]},
         ]
-        lines, length = build_assumption_lines(examples, 2, 1)
+        lines, length = build_reference_program(examples, 2, 1)
 
         self.assertGreater(length, 0)
         for ex in examples:
-            self.assertEqual(_eval_assumption_lines(lines, ex["inputs"], 1), ex["outputs"])
+            self.assertEqual(_eval_program_lines(lines, ex["inputs"], 1), ex["outputs"])
 
     def test_falls_back_to_dnf_when_the_hand_written_program_gets_an_example_wrong(self) -> None:
         dataset = read_dump(io.StringIO(_dump("life-compressed")))
         flipped = [dict(ex) for ex in dataset.examples]
         flipped[0] = {"inputs": flipped[0]["inputs"], "outputs": [not flipped[0]["outputs"][0]]}
-        _, hand_written_length = build_assumption_lines(
+        _, hand_written_length = build_reference_program(
             dataset.examples, dataset.num_inputs, dataset.num_outputs, dataset_name="life-compressed"
         )
-        lines, length = build_assumption_lines(
+        lines, length = build_reference_program(
             flipped, dataset.num_inputs, dataset.num_outputs, dataset_name="life-compressed"
         )
 
         self.assertGreater(length, hand_written_length)
         for ex in flipped:
-            self.assertEqual(_eval_assumption_lines(lines, ex["inputs"], 1), ex["outputs"])
+            self.assertEqual(_eval_program_lines(lines, ex["inputs"], 1), ex["outputs"])
 
     def test_rejects_removed_auto_strategy(self) -> None:
-        with self.assertRaisesRegex(ValueError, "Unknown assumption strategy"):
-            build_assumption_lines([], 0, 0, strategy="auto")
+        with self.assertRaisesRegex(ValueError, "Unknown strategy: auto"):
+            build_reference_program([], 0, 0, strategy="auto")
+
+    def test_rejects_examples_with_unset_inputs(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Cannot build a Reference program from Examples with unset Inputs"):
+            build_reference_program([{"inputs": [None], "outputs": [True]}], 1, 1)
 
 
 def _bits(value: int, width: int) -> list[bool]:

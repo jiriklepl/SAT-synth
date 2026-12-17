@@ -189,7 +189,7 @@ Human-readable progress logs go to stderr. By default, the solver prints high-le
 
 ## Post-processing
 
-`--post-process` shortens a correct program by local search after model extraction and before text or BLIF emission. It needs no instruction budget to spare: a typical use is to start from a known circuit.
+`--post-process` shortens a correct program by local search after model extraction and before text or BLIF emission. It needs no Instruction budget to spare: a typical use is to start from a Reference program.
 
 ```bash
 build/release/sat_synth_cpp --dataset maze --dump-dataset | python3 build_assumptions.py --dataset maze - --output maze.assume
@@ -286,7 +286,7 @@ With `--lut3`,
 - `program-length` counts lookup tables. `operator-cost` counts every table as 1 and `xor-count` counts none of them;
 - `--output-blif` writes a table as the rows that it maps to one.
 
-To shorten a known circuit into lookup tables, start from the circuit of gates:
+To shorten a Reference program into lookup tables, start from its gates:
 
 ```bash
 build/release/sat_synth_cpp --dataset gol --instructions 28 --assume gol.assume --post-process --lut3
@@ -294,7 +294,7 @@ build/release/sat_synth_cpp --dataset gol --instructions 28 --assume gol.assume 
 
 This turns the 28 gates of Life over neighbor counts into 6 lookup tables in a quarter of a minute; the search among gates ends with 14 gates, which fit into 7 to 9 tables. The benchmark Programs of 24 to 73 gates take up to a minute and a half. `--post-process-resynthesis-maxnodes 3` is twenty times faster and ends one table above in about half of the cases (with 7 for Life). The result depends on the path of the search more than it does for gates, so several seeds with `--post-process-score program-length,random` pay off: on those Programs, the best of four such runs is another table shorter in five cases of eleven, though each of them runs several times longer.
 
-Synthesis from scratch is slow beyond a handful of lookup tables (five minutes for a Life of seven), so post-processing a circuit is the way to larger programs.
+Synthesis from scratch is slow beyond a handful of lookup tables (five minutes for a Life of seven), so post-processing a Reference program is the way to larger programs.
 
 ## Generate C++ Rules
 

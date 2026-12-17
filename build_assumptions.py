@@ -201,8 +201,8 @@ class ProgramBuilder:
         return cache[key]
 
     def _emit(self, op: str, left: Source, right: Source) -> Source:
-        # All supported operations are commutative. Keep operands in source-index order
-        # so the generated assumptions satisfy structural constraints.
+        # Every Operator is commutative. Keep operands in source-index order so that the Reference program
+        # satisfies structural constraints.
         first, second = sorted((left, right), key=lambda source: source.idx)
         instr_idx = len(self.instructions)
         self.instructions.append(f"T{instr_idx}: {op}({first.name}, {second.name})")
@@ -632,7 +632,7 @@ def _check_examples(examples: list[Example], num_inputs: int, num_outputs: int) 
         if len(inputs) != num_inputs or len(outputs) != num_outputs:
             raise ValueError("Example length does not match declared input/output sizes")
         if any(value is None for value in inputs):
-            raise ValueError("Cannot generate assumptions for examples with input don't-cares")
+            raise ValueError("Cannot build a Reference program from Examples with unset Inputs")
 
         key = tuple(bool(value) for value in inputs)
         normalized_outputs: IOList = [None if value is None else bool(value) for value in outputs]
@@ -648,7 +648,7 @@ def _check_examples(examples: list[Example], num_inputs: int, num_outputs: int) 
     return by_input
 
 
-def build_assumption_lines(
+def build_reference_program(
     examples: list[Example],
     num_inputs: int,
     num_outputs: int,
@@ -662,7 +662,7 @@ def build_assumption_lines(
     With the circuit strategy, the program is the hand-written Program of `dataset_name` if that computes every
     Example, with `states` states per cell where the Dataset has a state count. Otherwise it is an exact DNF."""
     if strategy not in {"circuit", "dnf"}:
-        raise ValueError(f"Unknown assumption strategy: {strategy}")
+        raise ValueError(f"Unknown strategy: {strategy}")
     by_input = _check_examples(examples, num_inputs, num_outputs)
     if strategy == "circuit" and dataset_name is not None:
         hand_written = _hand_written_program(dataset_name, states)
@@ -721,7 +721,7 @@ def main() -> None:
     )
     parser.add_argument("--instructions", type=int, default=None, help="Instruction budget to report in the header")
     parser.add_argument("--strategy", choices=["circuit", "dnf"], default="circuit", help="Use the hand-written Program of --dataset when it computes every Example, otherwise fall back to exact DNF")
-    parser.add_argument("--output", type=str, default=None, help="Write assumptions to this file instead of stdout")
+    parser.add_argument("--output", type=str, default=None, help="Write the Reference program to this file instead of stdout")
     parser.add_argument("--max-generated-instructions", type=int, default=20000, help="Abort if the Length of the Reference program exceeds this")
     args = parser.parse_args()
 
@@ -740,7 +740,7 @@ def main() -> None:
         examples = "not checked, as the Dataset is not Materialized; sat_synth_cpp --assume checks them"
     else:
         dataset = _read_dump_argument(args.dump)
-        lines, length = build_assumption_lines(
+        lines, length = build_reference_program(
             dataset.examples,
             dataset.num_inputs,
             dataset.num_outputs,

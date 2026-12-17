@@ -41,7 +41,7 @@ cmake --build --preset release -j
 ctest --test-dir build/release --output-on-failure
 ```
 
-## Building Reference Assumptions (`build_assumptions.py`)
+## Building Reference Programs (`build_assumptions.py`)
 
 `build_assumptions.py` builds a Reference program for a Dataset. It reads the Dataset's Examples from `sat_synth_cpp --dump-dataset`, from a file or from stdin (`-`), and needs only the Python standard library:
 
