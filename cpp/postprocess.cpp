@@ -129,10 +129,10 @@ struct Search {
                     if (profile != nullptr) ++profile->post_processing_candidates_verified;
                     next.push_back(std::move(candidate));
                 } else if (profile != nullptr) {
-                    ++profile->post_processing_candidates_refuted;
+                    ++profile->post_processing_candidates_rejected;
                 }
             }
-            // Refuted candidates leave counterexamples in the basis; if nothing survived, the generators
+            // Rejected candidates leave counterexamples in the basis; if nothing survived, the generators
             // deserve another look at the same beam with the sharper basis.
             if (!next.empty() || oracle.basis_generation() == basis_generation) return next;
         }

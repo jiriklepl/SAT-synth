@@ -313,8 +313,9 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
         postprocess.lut3 = options.lut3;
         postprocess.verifier = verifier.get();
         if (verifier != nullptr) {
-            // Post-processing filters its rewrites by simulation before proving them, and rows are far cheaper
-            // to sample than proofs are to refute, so give it a denser picture of the domain than CEGIS needed.
+            // Post-processing filters its rewrites by simulation before proving them, and Examples are far
+            // cheaper to sample than candidates are to prove, so give it a denser picture of the domain than CEGIS
+            // needed.
             if (merged.empty()) merged = dataset.examples;
             const std::vector<Example> samples =
                 seed_basis(*dataset.quantified, kPostProcessBasisSize, postprocess.random_seed);

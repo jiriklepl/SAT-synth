@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-// Proves (or refutes) that a concrete straight-line `Program` realises a Quantified specification for *every*
+// Proves (or disproves) that a concrete straight-line `Program` realises a Quantified specification for *every*
 // assignment of the `forall` variables, using only quantifier-free bit-vector Z3 queries.
 //
 // The specification is lowered once at construction (quantified variables become fixed-width bit-vector constants, the
@@ -51,7 +51,7 @@ private:
     std::vector<z3::expr> output_cares_;
 };
 
-// Counterexamples that the oracle asks the symbolic verifier for when it refutes a candidate: a few rows sharpen
+// Counterexamples that the oracle asks the symbolic verifier for when it rejects a candidate: a few rows sharpen
 // the example basis more than one does and cost little once the solver has found the first.
 constexpr std::size_t kOracleCounterexamples = 4;
 

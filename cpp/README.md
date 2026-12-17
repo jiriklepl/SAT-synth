@@ -207,7 +207,7 @@ Each round derives single-step rewrites (*candidates*) of the programs in the be
 
 `--post-process-beam-candidates` caps the candidates kept per generator and beam state, and `--generator-timeout` caps the time each generator spends per beam state.
 
-Generators only guarantee that a candidate is correct on the example basis. For materialized datasets that is the whole truth table. For quantified datasets that are solved symbolically, the basis is the CEGIS basis plus 4096 sampled rows, and the search proves candidates with the symbolic verifier best first and only until the beam is full; counterexamples of refuted candidates join the basis.
+Generators only guarantee that a candidate is correct on the example basis. For materialized datasets that is the whole truth table. For quantified datasets that are solved symbolically, the basis is the CEGIS basis plus 4096 sampled rows, and the search proves candidates with the symbolic verifier best first and only until the beam is full; counterexamples of rejected candidates join the basis.
 
 ### Candidate generators
 

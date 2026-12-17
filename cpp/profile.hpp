@@ -82,9 +82,9 @@ struct ProfileData {
     std::size_t post_processing_input_instructions = 0;
     std::size_t post_processing_output_instructions = 0;
     std::size_t post_processing_candidates_verified = 0;  // candidates that the beam search proved correct
-    std::size_t post_processing_candidates_refuted = 0;   // candidates that failed verification
+    std::size_t post_processing_candidates_rejected = 0;  // candidates that failed verification
     std::array<GeneratorProfile, kPostProcessGeneratorCount> post_processing_generators{};
-    std::size_t post_processing_resynthesis_windows_pruned = 0;  // refuted by the gate-count lower bound
+    std::size_t post_processing_resynthesis_windows_pruned = 0;  // ruled out by the gate-count lower bound
     std::size_t post_processing_resynthesis_windows_cached = 0;  // answered from the window-function cache
     std::size_t post_processing_resynthesis_windows_sat = 0;
     std::size_t verification_examples = 0;

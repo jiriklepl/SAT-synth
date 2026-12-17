@@ -219,7 +219,7 @@ void print_profile(std::ostream &err, const ProfileData &profile) {
     print("post_processing_input_instructions", profile.post_processing_input_instructions);
     print("post_processing_output_instructions", profile.post_processing_output_instructions);
     print("post_processing_candidates_verified", profile.post_processing_candidates_verified);
-    print("post_processing_candidates_refuted", profile.post_processing_candidates_refuted);
+    print("post_processing_candidates_rejected", profile.post_processing_candidates_rejected);
     for (std::size_t idx = 0; idx < kPostProcessGeneratorCount; ++idx) {
         const GeneratorProfile &generator = profile.post_processing_generators[idx];
         const std::string prefix =
