@@ -55,8 +55,8 @@ def _header(program: str, key: str) -> str | None:
     return next((line.removeprefix(prefix) for line in program.splitlines() if line.startswith(prefix)), None)
 
 
-def _required_instructions(program: str) -> int:
-    return int(_header(program, "required-instructions"))
+def _budget(program: str) -> int:
+    return int(_header(program, "budget"))
 
 
 def _eval_program_lines(lines: list[str], inputs: list[bool], num_outputs: int) -> list[bool]:
@@ -102,7 +102,7 @@ class ReferenceProgramTests(unittest.TestCase):
             file.write(program)
             file.flush()
             result = _run([
-                _sat_synth_cpp(), *dataset_args, "--budget", str(_required_instructions(program)),
+                _sat_synth_cpp(), *dataset_args, "--budget", str(_budget(program)),
                 "--assume", file.name, "--quiet",
             ])
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -112,7 +112,7 @@ class ReferenceProgramTests(unittest.TestCase):
             dump.write(_dump("life-compressed"))
             dump.flush()
             program = self.build("--dataset", "life-compressed", dump.name)
-        self.assertLess(_required_instructions(program), 100)
+        self.assertLess(_budget(program), 100)
         self.assert_passes_assume(program, ["--dataset", "life-compressed"])
 
     def test_reads_the_dump_from_stdin(self) -> None:
@@ -156,7 +156,7 @@ class ReferenceProgramTests(unittest.TestCase):
                 dump = _run([_sat_synth_cpp(), "--dataset", dataset_file.name, "--dump-dataset", "--quiet"]).stdout
                 program = self.build("--dataset", name, "--states", "3", "-", stdin=dump)
                 # An exact DNF of these 19683 Examples would be far longer.
-                self.assertLessEqual(_required_instructions(program), 100)
+                self.assertLessEqual(_budget(program), 100)
                 self.assert_passes_assume(program, ["--dataset", dataset_file.name])
 
     def test_states_below_the_minimum_of_the_dataset_are_refused(self) -> None:
@@ -176,7 +176,7 @@ class ReferenceProgramTests(unittest.TestCase):
             with self.subTest(name=name), tempfile.NamedTemporaryFile("w", suffix=".json") as dataset_file:
                 program = self.build("--dataset", name, "--states", "3")
                 run_with = _header(program, "run with")
-                self.assertRegex(run_with, r"^--config DATASET\.json (--instructions \d+ )?--assume <this-file>, ")
+                self.assertRegex(run_with, r"^--dataset DATASET\.json (--budget \d+ )?--assume <this-file>, ")
                 dataset_json = json.loads(run_with.split(", where DATASET.json is ", 1)[1])
                 self.assertEqual(dataset_json, {"type": name, name: {"states": 3}})
                 json.dump(dataset_json, dataset_file)
@@ -209,7 +209,7 @@ class ReferenceProgramTests(unittest.TestCase):
 
     def test_strategy_dnf_passes_assume(self) -> None:
         program = self.build("--dataset", "life-compressed", "--strategy", "dnf", "-", stdin=_dump("life-compressed"))
-        self.assertGreater(_required_instructions(program), 28)
+        self.assertGreater(_budget(program), 28)
         self.assert_passes_assume(program, ["--dataset", "life-compressed"])
 
     def test_help_says_that_the_output_is_a_reference_program(self) -> None:
@@ -218,17 +218,43 @@ class ReferenceProgramTests(unittest.TestCase):
         self.assertIn("--output OUTPUT Write the reference program to this file instead of stdout", usage)
         self.assertNotIn("assumption", usage.replace("build_assumptions.py", ""))
 
-    def test_help_calls_the_circuit_strategy_a_hand_written_program(self) -> None:
+    def test_help_calls_the_gates_strategy_a_hand_written_program(self) -> None:
         usage = " ".join(self.build("--help").split())
-        self.assertIn("--strategy {circuit,dnf} Use the hand-written program of --dataset when it computes every "
+        self.assertIn("--strategy {gates,dnf} Use the hand-written program of --dataset when it computes every "
                       "example", usage)
         self.assertNotIn("gate network", usage)
 
+    def test_the_gates_strategy_is_the_default_and_says_so_in_the_header(self) -> None:
+        dump = _dump("traffic")
+        program = self.build("--dataset", "traffic", "-", stdin=dump)
+        self.assertEqual(_header(program, "strategy"), "gates")
+        self.assertEqual(self.build("--dataset", "traffic", "--strategy", "gates", "-", stdin=dump), program)
+
+    def test_the_budget_header_is_the_length_of_the_program(self) -> None:
+        program = self.build("--dataset", "traffic", "-", stdin=_dump("traffic"))
+        length = sum(1 for line in program.splitlines() if line.startswith("T"))
+        self.assertEqual(_budget(program), length)
+        self.assertIsNone(_header(program, "required-instructions"))
+
+    def test_the_run_with_line_gives_the_budget_only_where_it_differs_from_the_given_one(self) -> None:
+        dump = _dump("traffic")
+        length = _budget(self.build("--dataset", "traffic", "-", stdin=dump))
+        same = self.build("--dataset", "traffic", "--budget", str(length), "-", stdin=dump)
+        self.assertEqual(_header(same, "run with"), "--assume <this-file>")
+        other = self.build("--dataset", "traffic", "--budget", str(length + 1), "-", stdin=dump)
+        self.assertEqual(_header(other, "run with"), f"--budget {length} --assume <this-file>")
+
     def test_a_program_longer_than_the_limit_is_refused_with_its_length(self) -> None:
-        result = _run([sys.executable, _SCRIPT, "--dataset", "adder", "--max-generated-instructions", "1", "-"],
-                      stdin=_dump("adder"))
+        result = _run([sys.executable, _SCRIPT, "--dataset", "adder", "--max-length", "1", "-"], stdin=_dump("adder"))
         self.assertNotEqual(result.returncode, 0)
-        self.assertRegex(result.stderr, r"The reference program has length \d+, more than --max-generated-instructions=1")
+        self.assertRegex(result.stderr, r"The reference program has length \d+, more than --max-length=1")
+
+    def test_the_removed_flags_and_the_circuit_strategy_are_refused(self) -> None:
+        for args in (["--instructions", "5"], ["--max-generated-instructions", "5"], ["--strategy", "circuit"]):
+            with self.subTest(args=args):
+                result = _run([sys.executable, _SCRIPT, "--dataset", "adder", *args, "-"], stdin=_dump("adder"))
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("error:", result.stderr)
 
     def test_the_header_says_that_the_examples_of_a_dataset_that_is_not_materialized_are_not_checked(self) -> None:
         program = self.build("--dataset", "excitable")
@@ -281,9 +307,10 @@ class BuildReferenceProgramTests(unittest.TestCase):
         for ex in flipped:
             self.assertEqual(_eval_program_lines(lines, ex["inputs"], 1), ex["outputs"])
 
-    def test_rejects_removed_auto_strategy(self) -> None:
-        with self.assertRaisesRegex(ValueError, "Unknown strategy: auto"):
-            build_reference_program([], 0, 0, strategy="auto")
+    def test_rejects_removed_auto_and_circuit_strategies(self) -> None:
+        for strategy in ("auto", "circuit"):
+            with self.subTest(strategy=strategy), self.assertRaisesRegex(ValueError, f"Unknown strategy: {strategy}"):
+                build_reference_program([], 0, 0, strategy=strategy)
 
     def test_rejects_examples_with_unset_inputs(self) -> None:
         with self.assertRaisesRegex(ValueError, "Cannot build a reference program from examples with unset inputs"):

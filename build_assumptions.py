@@ -718,7 +718,7 @@ def _check_examples(examples: list[Example], num_inputs: int, num_outputs: int) 
 class _ReferenceProgram(NamedTuple):
     lines: list[str]
     length: int
-    # Why the circuit strategy built an exact DNF; None if it used the hand-written Program, or for the dnf strategy.
+    # Why the gates strategy built an exact DNF; None if it used the hand-written Program, or for the dnf strategy.
     fallback: str | None
 
 
@@ -728,12 +728,12 @@ def build_reference_program(
     num_outputs: int,
     *,
     dataset_name: str | None = None,
-    strategy: str = "circuit",
+    strategy: str = "gates",
     states: int | None = None,
 ) -> tuple[list[str], int]:
     """A Reference program for the Examples, as `--assume` lines, and its Length.
 
-    With the circuit strategy, the program is the hand-written Program of `dataset_name` if that computes every
+    With the gates strategy, the program is the hand-written Program of `dataset_name` if that computes every
     Example, with `states` states per cell where the Dataset has a state count. Otherwise it is an exact DNF."""
     program = _build_reference_program(
         examples, num_inputs, num_outputs, dataset_name=dataset_name, strategy=strategy, states=states
@@ -750,11 +750,11 @@ def _build_reference_program(
     strategy: str,
     states: int | None,
 ) -> _ReferenceProgram:
-    if strategy not in {"circuit", "dnf"}:
+    if strategy not in {"gates", "dnf"}:
         raise ValueError(f"Unknown strategy: {strategy}")
     by_input = _check_examples(examples, num_inputs, num_outputs)
     fallback = None
-    if strategy == "circuit":
+    if strategy == "gates":
         hand_written = _HAND_WRITTEN.get(dataset_name) if dataset_name is not None else None
         if dataset_name is None:
             fallback = "--dataset is not given"
@@ -824,10 +824,10 @@ def main() -> None:
         default=None,
         help="States per cell of excitable, cyclic and their compressed variants (default: the dataset's)",
     )
-    parser.add_argument("--instructions", type=int, default=None, help="Instruction budget to report in the header")
-    parser.add_argument("--strategy", choices=["circuit", "dnf"], default="circuit", help="Use the hand-written program of --dataset when it computes every example, otherwise fall back to exact DNF")
+    parser.add_argument("--budget", type=int, default=None, help="Instruction budget that sat_synth_cpp uses without --budget (default: the dataset's); the run with line gives --budget only if the program's length differs")
+    parser.add_argument("--strategy", choices=["gates", "dnf"], default="gates", help="Use the hand-written program of --dataset when it computes every example, otherwise fall back to exact DNF")
     parser.add_argument("--output", type=str, default=None, help="Write the reference program to this file instead of stdout")
-    parser.add_argument("--max-generated-instructions", type=int, default=20000, help="Abort if the length of the reference program exceeds this")
+    parser.add_argument("--max-length", type=int, default=20000, help="Abort if the length of the reference program exceeds this")
     args = parser.parse_args()
 
     if args.states is not None:
@@ -861,13 +861,10 @@ def main() -> None:
         instruction_budget = dataset.instruction_budget
         examples_note = str(len(dataset.examples))
     lines, length = program.lines, program.length
-    if args.instructions is not None:
-        instruction_budget = args.instructions
-    if length > args.max_generated_instructions:
-        raise SystemExit(
-            f"The reference program has length {length}, more than "
-            f"--max-generated-instructions={args.max_generated_instructions}"
-        )
+    if args.budget is not None:
+        instruction_budget = args.budget
+    if length > args.max_length:
+        raise SystemExit(f"The reference program has length {length}, more than --max-length={args.max_length}")
 
     output_lines = [
         f"# dataset: {args.dataset or ('stdin' if args.dump == '-' else args.dump)}",
@@ -878,17 +875,17 @@ def main() -> None:
     ]
     if program.fallback is not None:
         output_lines.append(f"# fallback: exact DNF, as {program.fallback}")
-    output_lines.append(f"# required-instructions: {length}")
-    instructions = f"--instructions {length} " if instruction_budget != length else ""
-    hand_written_used = args.strategy == "circuit" and program.fallback is None
+    output_lines.append(f"# budget: {length}")
+    budget = f"--budget {length} " if instruction_budget != length else ""
+    hand_written_used = args.strategy == "gates" and program.fallback is None
     if hand_written_used and args.states is not None and args.states != _default_state_count(args.dataset):
         # --dataset selects the default state count, so the Dataset with this one needs a Dataset JSON of its own.
         selector = json.dumps({"type": args.dataset, args.dataset: {"states": args.states}})
         output_lines.append(
-            f"# run with: --config DATASET.json {instructions}--assume <this-file>, where DATASET.json is {selector}"
+            f"# run with: --dataset DATASET.json {budget}--assume <this-file>, where DATASET.json is {selector}"
         )
     else:
-        output_lines.append(f"# run with: {instructions}--assume <this-file>")
+        output_lines.append(f"# run with: {budget}--assume <this-file>")
     output_lines.extend(lines)
 
     output = "\n".join(output_lines) + "\n"
