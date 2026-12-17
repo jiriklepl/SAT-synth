@@ -169,6 +169,12 @@ class ReferenceProgramTests(unittest.TestCase):
         self.assertGreater(_required_instructions(program), 28)
         self.assert_passes_assume(program, ["--dataset", "life-compressed"])
 
+    def test_a_program_longer_than_the_limit_is_refused_with_its_length(self) -> None:
+        result = _run([sys.executable, _SCRIPT, "--dataset", "adder", "--max-generated-instructions", "1", "-"],
+                      stdin=_dump("adder"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(result.stderr, r"The Reference program has Length \d+, more than --max-generated-instructions=1")
+
     def test_only_datasets_that_are_not_materialized_go_without_a_dump(self) -> None:
         for args in (["--dataset", "life"], ["--dataset", "excitable", "--strategy", "dnf"]):
             with self.subTest(args=args):
@@ -193,9 +199,9 @@ class BuildAssumptionLinesTests(unittest.TestCase):
             {"inputs": [True, False], "outputs": [True]},
             {"inputs": [True, True], "outputs": [False]},
         ]
-        lines, required_instructions = build_assumption_lines(examples, 2, 1)
+        lines, length = build_assumption_lines(examples, 2, 1)
 
-        self.assertGreater(required_instructions, 0)
+        self.assertGreater(length, 0)
         for ex in examples:
             self.assertEqual(_eval_assumption_lines(lines, ex["inputs"], 1), ex["outputs"])
 

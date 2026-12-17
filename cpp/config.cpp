@@ -15,7 +15,7 @@ nlohmann::json dataset_to_json(const Dataset &dataset) {
     nlohmann::json result;
     result["num_inputs"] = dataset.num_inputs;
     result["num_outputs"] = dataset.num_outputs;
-    result["instructions"] = dataset.instructions;
+    result["instructions"] = dataset.instruction_budget;
     result["examples"] = nlohmann::json::array();
     for (const auto &example : dataset.examples) {
         nlohmann::json raw_example;
@@ -41,8 +41,8 @@ Dataset load_explicit_examples(const nlohmann::json &description) {
     Dataset result;
     result.num_inputs = description.at("num_inputs").get<int>();
     result.num_outputs = description.at("num_outputs").get<int>();
-    result.instructions = description.value("instructions", kDefaultProgramLength);
-    if (result.num_inputs <= 0 || result.num_outputs <= 0 || result.instructions < 0) {
+    result.instruction_budget = description.value("instructions", kDefaultInstructionBudget);
+    if (result.num_inputs <= 0 || result.num_outputs <= 0 || result.instruction_budget < 0) {
         throw std::runtime_error("Invalid num_inputs, num_outputs, or instructions");
     }
 

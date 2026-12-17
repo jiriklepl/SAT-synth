@@ -81,7 +81,7 @@ Program full_adder() {
 
 Dataset adder_config(int instructions) {
     Dataset dataset = build_dataset_from_json(default_dataset_json("adder"));
-    dataset.instructions = instructions;
+    dataset.instruction_budget = instructions;
     return dataset;
 }
 
@@ -539,12 +539,12 @@ TEST_CASE("the solver synthesizes lookup tables only when asked to") {
     Dataset parity;
     parity.num_inputs = 2;
     parity.num_outputs = 1;
-    parity.instructions = 1;
+    parity.instruction_budget = 1;
     parity.examples = {make_example("00", "0"), make_example("01", "1"), make_example("10", "1"), make_example("11", "0")};
     const SolveResult gate = solve_dataset(parity, lut_options);
     REQUIRE(gate.status == SolveStatus::Sat);
     REQUIRE(gate.program->instrs == std::vector<Instruction>{{kOpXor, 1, 2}});
-    parity.instructions = 0;
+    parity.instruction_budget = 0;
     REQUIRE(solve_dataset(parity, lut_options).status == SolveStatus::Unsat);
 }
 

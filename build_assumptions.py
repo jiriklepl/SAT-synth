@@ -37,8 +37,7 @@ class Dataset(NamedTuple):
     examples: list[Example]
     num_inputs: int
     num_outputs: int
-    # The default Instruction budget.
-    instructions: int
+    instruction_budget: int
 
 
 def read_dump(file: TextIO) -> Dataset:
@@ -477,8 +476,7 @@ class _GateNetwork(NamedTuple):
     num_inputs: int
     num_outputs: int
     lines: list[str]
-    # The Length.
-    instructions: int
+    length: int
 
 
 # The input and output counts of the cellular automaton datasets whose layout does not depend on a state count.
@@ -673,7 +671,7 @@ def build_assumption_lines(
             and (network.num_inputs, network.num_outputs) == (num_inputs, num_outputs)
             and _computes(network.lines, by_input)
         ):
-            return network.lines, network.instructions
+            return network.lines, network.length
 
     builder = ProgramBuilder(num_inputs)
     minterm_cache: dict[tuple[bool, ...], Source] = {}
@@ -724,7 +722,7 @@ def main() -> None:
     parser.add_argument("--instructions", type=int, default=None, help="Instruction budget to report in the header")
     parser.add_argument("--strategy", choices=["circuit", "dnf"], default="circuit", help="Use the gate network of --dataset when it computes every Example, otherwise fall back to exact DNF")
     parser.add_argument("--output", type=str, default=None, help="Write assumptions to this file instead of stdout")
-    parser.add_argument("--max-generated-instructions", type=int, default=20000, help="Abort if the generated assumption program exceeds this size")
+    parser.add_argument("--max-generated-instructions", type=int, default=20000, help="Abort if the Length of the Reference program exceeds this")
     args = parser.parse_args()
 
     if args.states is not None and args.dataset not in _STATE_COUNT_DATASETS:
@@ -736,13 +734,13 @@ def main() -> None:
             parser.error(f"{args.dataset} is not Materialized, so there are no Examples to build a DNF from")
         network = _gate_network(args.dataset, args.states)
         assert network is not None
-        lines, required_instructions = network.lines, network.instructions
+        lines, length = network.lines, network.length
         num_inputs, num_outputs = network.num_inputs, network.num_outputs
-        default_instructions = int(_load_dataset_spec(args.dataset)["instructions"])
+        instruction_budget = int(_load_dataset_spec(args.dataset)["instructions"])
         examples = "not checked, as the Dataset is not Materialized; sat_synth_cpp --assume checks them"
     else:
         dataset = _read_dump_argument(args.dump)
-        lines, required_instructions = build_assumption_lines(
+        lines, length = build_assumption_lines(
             dataset.examples,
             dataset.num_inputs,
             dataset.num_outputs,
@@ -751,13 +749,14 @@ def main() -> None:
             states=args.states,
         )
         num_inputs, num_outputs = dataset.num_inputs, dataset.num_outputs
-        default_instructions = dataset.instructions
+        instruction_budget = dataset.instruction_budget
         examples = str(len(dataset.examples))
     if args.instructions is not None:
-        default_instructions = args.instructions
-    if required_instructions > args.max_generated_instructions:
+        instruction_budget = args.instructions
+    if length > args.max_generated_instructions:
         raise SystemExit(
-            f"Generated {required_instructions} instructions, exceeding --max-generated-instructions={args.max_generated_instructions}"
+            f"The Reference program has Length {length}, more than "
+            f"--max-generated-instructions={args.max_generated_instructions}"
         )
 
     output_lines = [
@@ -766,10 +765,10 @@ def main() -> None:
         f"# inputs: {num_inputs}",
         f"# outputs: {num_outputs}",
         f"# strategy: {args.strategy}",
-        f"# required-instructions: {required_instructions}",
+        f"# required-instructions: {length}",
     ]
-    if default_instructions != required_instructions:
-        output_lines.append(f"# run with: --instructions {required_instructions} --assume <this-file>")
+    if instruction_budget != length:
+        output_lines.append(f"# run with: --instructions {length} --assume <this-file>")
     else:
         output_lines.append("# run with: --assume <this-file>")
     output_lines.extend(lines)

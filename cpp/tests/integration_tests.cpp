@@ -435,7 +435,7 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
     SECTION("default, quiet, and verbose logging") {
         const CliRunResult def_res = invoke_cli_config(xor1, {"--no-shuffle"});
         REQUIRE(def_res.returncode == 0);
-        REQUIRE(def_res.stderr_text.contains("Built program structure with 1 instructions"));
+        REQUIRE(def_res.stderr_text.contains("Built program structure for an Instruction budget of 1"));
         REQUIRE(def_res.stderr_text.contains("SAT in "));
 
         const CliRunResult quiet_res = invoke_cli_config(xor1, {"--quiet", "--profile", "--no-shuffle"});
@@ -447,7 +447,8 @@ TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {
         const CliRunResult verb_res = invoke_cli_config(
             xor1, {"-v", "--cegis", "--cegis-initial-size", "1", "--cegis-counterexamples", "1", "--no-shuffle"});
         REQUIRE(verb_res.returncode == 0);
-        REQUIRE(verb_res.stderr_text.contains("Loaded Dataset with 4 Examples, 2 Inputs, 1 Outputs"));
+        REQUIRE(verb_res.stderr_text.contains(
+            "Loaded Dataset with 4 Examples, 2 Inputs, 1 Outputs, and an Instruction budget of 1"));
         REQUIRE(verb_res.stderr_text.contains("Solving with solver="));
         REQUIRE(verb_res.stderr_text.contains("CEGIS starting with 1/4 examples"));
         REQUIRE(verb_res.stderr_text.contains("CEGIS added "));

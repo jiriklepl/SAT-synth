@@ -277,3 +277,7 @@ TEST_CASE("CLI parses max-materialized-examples, batching, seed, do-all, and dum
     REQUIRE(options.seed == 99U);
     REQUIRE(options.dump_dataset);
 }
+
+TEST_CASE("usage text calls the count that --instructions overrides the Instruction budget") {
+    REQUIRE(collapsed_usage().contains("--instructions arg Override the Dataset's Instruction budget"));
+}

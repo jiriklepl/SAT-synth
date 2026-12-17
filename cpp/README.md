@@ -93,7 +93,7 @@ A Dataset JSON file either lists explicit `examples` or gives a Quantified speci
 - **`constraints`** *(array, optional)*: Static validation rules `{"check": "<expr>", "error": "<message>"}` evaluated before building the dataset.
 - **`let`** *(object, optional)*: Static scalar constants evaluated in dependency order before quantification.
 - **`num_inputs`** / **`num_outputs`** *(integer or expression string)*: Declared circuit input and output bit widths.
-- **`instructions`** *(integer or expression string, optional)*: Default SSA instruction budget (defaults to `16`).
+- **`instructions`** *(integer or expression string, optional)*: The default Instruction budget (`16` if absent).
 - **`forall`** *(array of domains)*: Quantified variables spanning the input domain:
   - `{"var": "x", "range": ["<start_expr>", "<end_expr>"]}`: Scalar integer in `[start, end - 1]`.
   - `{"var": "x", "values": ["<expr1>", "<expr2>", ...]}`: Scalar integer taking each listed value in order.

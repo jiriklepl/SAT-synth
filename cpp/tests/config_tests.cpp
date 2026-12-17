@@ -16,7 +16,7 @@ TEST_CASE("Datasets with explicit Examples parse and dump don't-care outputs") {
     const Dataset dataset = load_explicit_examples(raw);
     REQUIRE(dataset.num_inputs == 1);
     REQUIRE(dataset.num_outputs == 1);
-    REQUIRE(dataset.instructions == 0);
+    REQUIRE(dataset.instruction_budget == 0);
     REQUIRE(dataset.examples.size() == 1);
     REQUIRE_FALSE(dataset.examples[0].output(0).has_value());
 
@@ -60,6 +60,6 @@ TEST_CASE("a Dataset JSON with a type builds that built-in Dataset") {
         build_dataset_from_json(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}});
     REQUIRE(dataset.num_inputs == 2);
     REQUIRE(dataset.num_outputs == 2);
-    REQUIRE(dataset.instructions == 2);
+    REQUIRE(dataset.instruction_budget == 2);
     REQUIRE(dataset.examples.size() == 4);
 }

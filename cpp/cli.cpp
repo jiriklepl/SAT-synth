@@ -113,7 +113,7 @@ cxxopts::Options make_options() {
         ("post-process-resynthesis-maxnodes", resynthesis_maxnodes_help, cxxopts::value<int>())
         ("post-process-resynthesis-patience", "Maximum resynthesized windows per beam state; 0 means unlimited", count(defaults.post_process_resynthesis_patience))
         ("generator-timeout", "Maximum seconds spent in each post-process candidate generator; 0 means unlimited", cxxopts::value<double>()->default_value("0"))
-        ("instructions", "Override number of SSA instructions", cxxopts::value<int>())
+        ("instructions", "Override the Dataset's Instruction budget", cxxopts::value<int>())
         ("solver", solver_help, cxxopts::value<std::string>()->default_value(defaults.solver))
         ("encode-boolean", "Enable boolean source/output selection encoding")
         ("balanced-select", "Use balanced ITE trees for source/output selectors")
@@ -157,8 +157,8 @@ Dataset load_requested_dataset(const CliOptions &cli) {
                                              "unrolling",
                                              dataset.domain_size, load_options.max_materialized_examples));
     }
-    if (cli.instructions.has_value()) dataset.instructions = *cli.instructions;
-    if (dataset.instructions < 0) throw std::runtime_error("--instructions must be non-negative");
+    if (cli.instructions.has_value()) dataset.instruction_budget = *cli.instructions;
+    if (dataset.instruction_budget < 0) throw std::runtime_error("--instructions must be non-negative");
     return dataset;
 }
 
@@ -361,8 +361,9 @@ int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ost
         const auto dataset_start = Clock::now();
         Dataset dataset = load_requested_dataset(cli);
         if (cli.profile) profile.dataset_generation_seconds = elapsed_seconds(dataset_start);
-        logger.log(log_level::kProgress, "Loaded Dataset with {} Examples, {} Inputs, {} Outputs, and {} instructions",
-                   dataset.examples.size(), dataset.num_inputs, dataset.num_outputs, dataset.instructions);
+        logger.log(log_level::kProgress,
+                   "Loaded Dataset with {} Examples, {} Inputs, {} Outputs, and an Instruction budget of {}",
+                   dataset.examples.size(), dataset.num_inputs, dataset.num_outputs, dataset.instruction_budget);
         const auto exit_with_profile = [&](int code) {
             if (cli.profile) print_profile(err, profile);
             return code;
@@ -395,7 +396,8 @@ int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ost
             return exit_with_profile(kExitSuccess);
         }
 
-        logger.log(log_level::kResult, "Built program structure with {} instructions", dataset.instructions);
+        logger.log(log_level::kResult, "Built program structure for an Instruction budget of {}",
+                   dataset.instruction_budget);
         const SolveResult result = solve_dataset(dataset, solve_options);
         if (result.program.has_value()) {
             if (cli.output_blif) {

@@ -155,7 +155,7 @@ struct QuantifiedSpec {
     std::vector<std::unique_ptr<Expr>> outputs;
     int num_inputs = 0;
     int num_outputs = 0;
-    int instructions = kDefaultProgramLength;
+    int instruction_budget = kDefaultInstructionBudget;
     std::size_t domain_size = 1;         // saturated upper bound on the number of rows (ignores `where`)
 
     // Evaluates the example at the assignment currently stored in `scratch` (nullopt if filtered by `where`).

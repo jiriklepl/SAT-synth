@@ -12,7 +12,7 @@ Dataset xor_config(int instructions) {
     Dataset dataset;
     dataset.num_inputs = 2;
     dataset.num_outputs = 1;
-    dataset.instructions = instructions;
+    dataset.instruction_budget = instructions;
     dataset.examples = {
         make_example("00", "0"),
         make_example("01", "1"),
@@ -26,7 +26,7 @@ Dataset wide_identity_config() {
     Dataset dataset;
     dataset.num_inputs = 1;
     dataset.num_outputs = 1;
-    dataset.instructions = 0;
+    dataset.instruction_budget = 0;
     for (std::size_t idx = 0; idx < 130; ++idx) {
         const bool bit = (idx % 2) != 0;
         dataset.examples.push_back(make_example({bit}, {bit}));
@@ -117,7 +117,7 @@ TEST_CASE("solver profiles post-processing when enabled") {
     Dataset dataset;
     dataset.num_inputs = 2;
     dataset.num_outputs = 1;
-    dataset.instructions = 2;
+    dataset.instruction_budget = 2;
     dataset.examples = {
         make_example("00", "0"),
         make_example("01", "1"),

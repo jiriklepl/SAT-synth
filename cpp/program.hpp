@@ -89,7 +89,7 @@ struct ProgramSpec {
 constexpr ProgramSpec make_program_spec(const Dataset &dataset, bool lut3 = false) {
     return {.num_inputs = dataset.num_inputs,
             .num_outputs = dataset.num_outputs,
-            .program_length = dataset.instructions,
+            .program_length = dataset.instruction_budget,
             .lut3 = lut3};
 }
 

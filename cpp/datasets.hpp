@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-constexpr int kDefaultProgramLength = 16;
+constexpr int kDefaultInstructionBudget = 16;
 
 struct Example {
     boost::dynamic_bitset<> inputs;
@@ -39,7 +39,7 @@ struct Dataset {
     std::vector<Example> examples;
     int num_inputs = 0;
     int num_outputs = 0;
-    int instructions = kDefaultProgramLength;
+    int instruction_budget = kDefaultInstructionBudget;
     // Present for datasets generated from a declarative `forall` spec.
     std::shared_ptr<const QuantifiedSpec> quantified;
     bool fully_materialized = true;

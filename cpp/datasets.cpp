@@ -664,11 +664,12 @@ std::shared_ptr<QuantifiedSpec> compile_dataset_spec(const nlohmann::json &spec,
 
     compiled->num_inputs = static_cast<int>(eval_static_expr(spec.at("num_inputs")));
     compiled->num_outputs = static_cast<int>(eval_static_expr(spec.at("num_outputs")));
-    const int default_instructions =
-        spec.contains("instructions") ? static_cast<int>(eval_static_expr(spec.at("instructions"))) : kDefaultProgramLength;
-    compiled->instructions = description.contains("instructions")
-                                 ? static_cast<int>(eval_static_expr(description.at("instructions")))
-                                 : default_instructions;
+    const int default_budget = spec.contains("instructions")
+                                   ? static_cast<int>(eval_static_expr(spec.at("instructions")))
+                                   : kDefaultInstructionBudget;
+    compiled->instruction_budget = description.contains("instructions")
+                                       ? static_cast<int>(eval_static_expr(description.at("instructions")))
+                                       : default_budget;
 
     if (spec.contains("forall")) {
         for (const auto &q_json : spec.at("forall")) {
@@ -850,7 +851,7 @@ nlohmann::json default_dataset_json(const std::string &name) {
     const nlohmann::json spec = load_dataset_spec(name);
     nlohmann::json description = spec.value("defaults", nlohmann::json::object());
     description["type"] = name;
-    description["instructions"] = spec.value("instructions", kDefaultProgramLength);
+    description["instructions"] = spec.value("instructions", kDefaultInstructionBudget);
     return description;
 }
 
@@ -1006,7 +1007,7 @@ Dataset build_dataset_from_json(const nlohmann::json &description, const Dataset
         .examples = {},
         .num_inputs = compiled->num_inputs,
         .num_outputs = compiled->num_outputs,
-        .instructions = compiled->instructions,
+        .instruction_budget = compiled->instruction_budget,
         .quantified = compiled,
         .fully_materialized = true,
         .domain_size = compiled->domain_size,

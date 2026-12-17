@@ -35,7 +35,7 @@ TEST_CASE("built-in datasets generate expected basic shapes") {
         build_dataset_from_json(nlohmann::json{{"type", "adder"}, {"num_inputs", 2}, {"instructions", 2}});
     REQUIRE(adder.num_inputs == 2);
     REQUIRE(adder.num_outputs == 2);
-    REQUIRE(adder.instructions == 2);
+    REQUIRE(adder.instruction_budget == 2);
     REQUIRE(adder.examples.size() == 4);
 
     const Dataset traffic = build_dataset_from_json(default_dataset_json("traffic"));
@@ -151,7 +151,7 @@ TEST_CASE("declarative quantified dataset specs and parameter constraints are ev
     });
     REQUIRE(inline_quantified.num_inputs == 2);
     REQUIRE(inline_quantified.num_outputs == 1);
-    REQUIRE(inline_quantified.instructions == 3);
+    REQUIRE(inline_quantified.instruction_budget == 3);
     REQUIRE(inline_quantified.examples.size() == 4);
     REQUIRE(inline_quantified.examples[0].output(0) == false);
     REQUIRE(inline_quantified.examples[1].output(0) == true);
@@ -207,7 +207,7 @@ TEST_CASE("expression parser and native evaluator cover all operators and built-
     };
 
     const Dataset dataset = build_dataset_from_json(spec);
-    REQUIRE(dataset.instructions == 4);
+    REQUIRE(dataset.instruction_budget == 4);
     REQUIRE(dataset.num_inputs == 4);
     REQUIRE(dataset.num_outputs == 12);
     // Total domain is 2 * 2 * 2 = 8, minus 1 filtered by `where` = 7
