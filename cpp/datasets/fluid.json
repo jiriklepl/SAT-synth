@@ -2,7 +2,6 @@
   "instructions": 18,
   "num_inputs": 16,
   "num_outputs": 4,
-  "sample_section": "fluid",
   "forall": [
     { "var": "states", "tuple": { "size": 4, "range": [0, 16] } }
   ],

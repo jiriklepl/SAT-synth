@@ -19,7 +19,6 @@
   },
   "num_inputs": "9 * bits_per_state",
   "num_outputs": "bits_per_state",
-  "sample_section": "cyclic",
   "forall": [
     { "var": "states", "tuple": { "size": 9, "range": [0, "state_count"] } }
   ],

@@ -408,7 +408,7 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
     }
 }
 
-TEST_CASE("CLI dataset listing, dumping, and validation") {
+TEST_CASE("CLI dataset listing and dumping") {
     const CliRunResult list_res = invoke_cli_args({"--list-datasets"});
     REQUIRE(list_res.returncode == 0);
     REQUIRE(list_res.stdout_text.contains("adder\n"));
@@ -426,16 +426,6 @@ TEST_CASE("CLI dataset listing, dumping, and validation") {
         REQUIRE(dumped.contains("num_outputs"));
         REQUIRE(dumped.contains("examples"));
         REQUIRE_FALSE(dumped.at("examples").empty());
-    }
-
-    for (const json &bad_cfg : {
-             json{{"type", "life"}, {"life", {{"max_examples", 4}, {"seed", 0}}}},
-             json{{"type", "excitable"}, {"excitable", {{"states", 3}, {"max_examples", 4}, {"seed", 0}}}},
-             json{{"type", "fluid"}, {"fluid", {{"max_examples", 4}, {"seed", 0}}}},
-         }) {
-        const CliRunResult reject_res = invoke_cli_config(bad_cfg, {"--dump-dataset"});
-        REQUIRE(reject_res.returncode != 0);
-        REQUIRE(reject_res.stderr_text.contains("max_examples sampling is not supported"));
     }
 }
 

@@ -2,7 +2,6 @@
   "instructions": 24,
   "num_inputs": 18,
   "num_outputs": 2,
-  "sample_section": "brian",
   "forall": [
     { "var": "states", "tuple": { "size": 9, "range": [0, 3] } }
   ],
