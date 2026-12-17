@@ -74,7 +74,7 @@ CliRunResult invoke_cli_args(const std::vector<std::string> &args, const std::st
 }
 
 CliRunResult invoke_cli_dataset(const json &dataset_json, const std::vector<std::string> &extra_args = {},
-                               const std::string &stdin_text = {}) {
+                                const std::string &stdin_text = {}) {
     const TempFile dataset_file(dataset_json.dump(), ".json");
     std::vector<std::string> args = {"--config", dataset_file.path.string()};
     args.insert(args.end(), extra_args.begin(), extra_args.end());
@@ -115,11 +115,11 @@ void assert_cli_solves(const json &dataset_json, const std::vector<std::string> 
     REQUIRE(verify_program(program, examples, num_inputs, num_outputs).empty());
 }
 
-json make_xor_dataset(int instructions = 1) {
+json make_xor_dataset(int instruction_budget = 1) {
     return {
         {"num_inputs", 2},
         {"num_outputs", 1},
-        {"instructions", instructions},
+        {"instructions", instruction_budget},
         {"examples",
          {
              {{"inputs", {false, false}}, {"outputs", {false}}},
@@ -327,7 +327,7 @@ TEST_CASE("CLI post-processing workflows shorten programs and preserve semantics
 
     SECTION("--output-blif uses post-processed program") {
         const CliRunResult res = invoke_cli_dataset(xor2, {"--output-blif", "--post-process", "--assume", "-"},
-                                                   "T0: XOR(I0, I1)\nT1: AND(1, T0)\nOUT0: T1\n");
+                                                    "T0: XOR(I0, I1)\nT1: AND(1, T0)\nOUT0: T1\n");
         REQUIRE(res.returncode == 0);
         REQUIRE(res.stdout_text.contains(".model synth_program"));
         REQUIRE(res.stdout_text.contains(".names I0 I1 T0"));
@@ -439,7 +439,7 @@ TEST_CASE("CLI refuses to export a quantified Dataset too large to unroll") {
     INFO("stderr=" << res.stderr_text);
     REQUIRE(res.returncode != 0);
     REQUIRE(res.stderr_text.contains(
-        "the quantified dataset has 8 examples, which exceeds --max-materialized-examples (4)"));
+        "the quantified dataset has up to 8 examples, which exceeds --max-materialized-examples (4)"));
 }
 
 TEST_CASE("CLI profiling, verbosity, and symbolic CEGIS end-to-end") {

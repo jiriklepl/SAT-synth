@@ -215,8 +215,8 @@ SolveStatus map_status(z3::check_result result) {
 
 void require_materialized(const Dataset &dataset, const std::string &what) {
     if (dataset.fully_materialized) return;
-    throw std::runtime_error(std::format("{} needs the full dataset, but its quantified domain has {} examples and was "
-                                         "not unrolled; raise --max-materialized-examples to unroll it",
+    throw std::runtime_error(std::format("{} needs the full dataset, but its quantified domain has up to {} examples "
+                                         "and was not unrolled; raise --max-materialized-examples to unroll it",
                                          what, dataset.domain_size));
 }
 

@@ -1,6 +1,6 @@
 # Lower bounds on program length
 
-`sat_synth_cpp` finds small programs. This directory asks the opposite question: is a program it found the shortest one? It holds a separate CNF encoder built for refuting lengths, a driver that runs a SAT solver on it, and the results obtained for `gol` in December 2026.
+`sat_synth_cpp` finds short programs. This directory asks the opposite question: is a program it found the shortest one? It holds a separate CNF encoder built for refuting lengths, a driver that runs a SAT solver on it, and the results obtained for `gol` in December 2026.
 
 ## Results
 

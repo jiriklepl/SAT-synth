@@ -152,7 +152,7 @@ Dataset load_requested_dataset(const CliOptions &cli) {
                           ? build_dataset_from_json(default_dataset_selector(cli.dataset_name), load_options)
                           : load_dataset_file(cli.config_path, load_options);
     if (exports_full_dataset(cli) && !dataset.fully_materialized) {
-        throw std::runtime_error(std::format("the quantified dataset has {} examples, which exceeds "
+        throw std::runtime_error(std::format("the quantified dataset has up to {} examples, which exceeds "
                                              "--max-materialized-examples ({}); it cannot be exported without "
                                              "unrolling",
                                              dataset.domain_size, load_options.max_materialized_examples));
