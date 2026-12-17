@@ -88,20 +88,20 @@ cxxopts::Options make_options() {
     };
     const std::string default_score(post_process_score_metric_name(PostProcessScoreMetric::ProgramLength));
     const std::string resynthesis_window_help =
-        std::format("Most Instructions in a resynthesis Window (default: {}, or {} with --lut3)",
+        std::format("Most instructions in a resynthesis window (default: {}, or {} with --lut3)",
                     kDefaultResynthesisMaxInstructions, kDefaultLutResynthesisMaxInstructions);
     const std::string solver_help =
         std::format("Solver to use: {}, {}, {}", kSolverZ3, kSolverSimpleTactic, kSolverCtxSimplifyTactic);
     // clang-format off
     options.add_options()
-        ("config", "Path to a Dataset JSON file", cxxopts::value<std::string>())
-        ("dataset", "Choose a built-in Dataset", cxxopts::value<std::string>())
-        ("assume", "Path to a program text file whose Instructions and Outputs are fixed (a complete program is only checked), or - for stdin", cxxopts::value<std::string>())
+        ("config", "Path to a dataset JSON file", cxxopts::value<std::string>())
+        ("dataset", "Choose a built-in dataset", cxxopts::value<std::string>())
+        ("assume", "Path to a program text file whose instructions and outputs are fixed (a complete program is only checked), or - for stdin", cxxopts::value<std::string>())
         ("list-datasets", "List built-in datasets")
-        ("dump-dataset", "Print the Dataset as JSON and exit")
+        ("dump-dataset", "Print the dataset as JSON and exit")
         ("make-smt2", "Output the problem in SMT-LIB2 format and exit")
         ("make-dimacs", "Output the problem in DIMACS CNF format and exit")
-        ("make-blif", "Output the Dataset in BLIF format and exit")
+        ("make-blif", "Output the dataset in BLIF format and exit")
         ("output-blif", "Output the found program in BLIF format")
         ("post-process", "Shorten the solved program by local search")
         ("post-process-beam-width", "Maximum post-processing beam width", count(defaults.post_process_beam_width))
@@ -113,7 +113,7 @@ cxxopts::Options make_options() {
         ("post-process-resynthesis-maxnodes", resynthesis_window_help, cxxopts::value<int>())
         ("post-process-resynthesis-patience", "Maximum resynthesized windows per beam state; 0 means unlimited", count(defaults.post_process_resynthesis_patience))
         ("generator-timeout", "Maximum seconds spent in each post-process candidate generator; 0 means unlimited", cxxopts::value<double>()->default_value("0"))
-        ("instructions", "Override the Dataset's Instruction budget", cxxopts::value<int>())
+        ("instructions", "Override the dataset's instruction budget", cxxopts::value<int>())
         ("solver", solver_help, cxxopts::value<std::string>()->default_value(defaults.solver))
         ("encode-boolean", "Enable boolean source/output selection encoding")
         ("balanced-select", "Use balanced ITE trees for source/output selectors")
@@ -266,8 +266,8 @@ Assumptions load_assumptions(const CliOptions &cli, const Dataset &dataset, std:
 void print_usage(std::ostream &out) {
     const cxxopts::Options options = make_options();
     out << "Usage: sat_synth_cpp (--config PATH | --dataset NAME) [options]\n\n"
-        << "A Dataset is a built-in name (--list-datasets) or a JSON file with explicit Examples or a\n"
-        << "Quantified specification; see cpp/README.md.\n\n"
+        << "A dataset is a built-in name (--list-datasets) or a JSON file with explicit examples or a\n"
+        << "quantified specification; see cpp/README.md.\n\n"
         << options.help();
 }
 
@@ -365,7 +365,7 @@ int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ost
         Dataset dataset = load_requested_dataset(cli);
         if (cli.profile) profile.dataset_loading_seconds = elapsed_seconds(dataset_start);
         logger.log(log_level::kProgress,
-                   "Loaded Dataset with {} Examples, {} Inputs, {} Outputs, and an Instruction budget of {}",
+                   "Loaded dataset with {} examples, {} inputs, {} outputs, and an instruction budget of {}",
                    dataset.examples.size(), dataset.num_inputs, dataset.num_outputs, dataset.instruction_budget);
         const auto exit_with_profile = [&](int code) {
             if (cli.profile) print_profile(err, profile);
@@ -399,7 +399,7 @@ int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ost
             return exit_with_profile(kExitSuccess);
         }
 
-        logger.log(log_level::kResult, "Built program structure for an Instruction budget of {}",
+        logger.log(log_level::kResult, "Built program structure for an instruction budget of {}",
                    dataset.instruction_budget);
         const SolveResult result = solve_dataset(dataset, solve_options);
         if (result.program.has_value()) {

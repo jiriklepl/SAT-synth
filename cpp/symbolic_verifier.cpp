@@ -404,7 +404,7 @@ z3::expr lut_mux(z3::context &ctx, int table, std::span<const z3::expr, kLutOper
 
 SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification> specification)
     : specification_(std::move(specification)), solver_(make_solver(ctx_)) {
-    if (!specification_) throw std::invalid_argument("SymbolicVerifier requires a Quantified specification");
+    if (!specification_) throw std::invalid_argument("SymbolicVerifier requires a quantified specification");
     Lowering lowering(ctx_, *specification_);
 
     // Declares one narrow variable per quantified scalar/cell and constrains it to [start, end).

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a Reference program for a Dataset, in the `--assume` format of sat_synth_cpp.
+"""Build a reference program for a dataset, in the `--assume` format of sat_synth_cpp.
 
     sat_synth_cpp --dataset life --dump-dataset | build_assumptions.py --dataset life - > life.assume
     build_assumptions.py --dataset cyclic > cyclic.assume
@@ -632,7 +632,7 @@ def _check_examples(examples: list[Example], num_inputs: int, num_outputs: int) 
         if len(inputs) != num_inputs or len(outputs) != num_outputs:
             raise ValueError("Example length does not match declared input/output sizes")
         if any(value is None for value in inputs):
-            raise ValueError("Cannot build a Reference program from Examples with unset Inputs")
+            raise ValueError("Cannot build a reference program from examples with unset inputs")
 
         key = tuple(bool(value) for value in inputs)
         normalized_outputs: IOList = [None if value is None else bool(value) for value in outputs]
@@ -711,18 +711,18 @@ def main() -> None:
         "--dataset",
         choices=available_dataset_names(),
         default=None,
-        help="Dataset the dump comes from, which selects its hand-written Program; without it, the program is an exact DNF",
+        help="Dataset the dump comes from, which selects its hand-written program; without it, the program is an exact DNF",
     )
     parser.add_argument(
         "--states",
         type=int,
         default=None,
-        help="States per cell of excitable, cyclic and their compressed variants (default: the Dataset's)",
+        help="States per cell of excitable, cyclic and their compressed variants (default: the dataset's)",
     )
     parser.add_argument("--instructions", type=int, default=None, help="Instruction budget to report in the header")
-    parser.add_argument("--strategy", choices=["circuit", "dnf"], default="circuit", help="Use the hand-written Program of --dataset when it computes every Example, otherwise fall back to exact DNF")
-    parser.add_argument("--output", type=str, default=None, help="Write the Reference program to this file instead of stdout")
-    parser.add_argument("--max-generated-instructions", type=int, default=20000, help="Abort if the Length of the Reference program exceeds this")
+    parser.add_argument("--strategy", choices=["circuit", "dnf"], default="circuit", help="Use the hand-written program of --dataset when it computes every example, otherwise fall back to exact DNF")
+    parser.add_argument("--output", type=str, default=None, help="Write the reference program to this file instead of stdout")
+    parser.add_argument("--max-generated-instructions", type=int, default=20000, help="Abort if the length of the reference program exceeds this")
     args = parser.parse_args()
 
     if args.states is not None and args.dataset not in _STATE_COUNT_DATASETS:
@@ -731,13 +731,13 @@ def main() -> None:
         if args.dataset not in NOT_MATERIALIZED:
             parser.error("give the JSON of sat_synth_cpp --dump-dataset, or - to read it from stdin")
         if args.strategy == "dnf":
-            parser.error(f"{args.dataset} is not Materialized, so there are no Examples to build a DNF from")
+            parser.error(f"{args.dataset} is not materialized, so there are no examples to build a DNF from")
         hand_written = _hand_written_program(args.dataset, args.states)
         assert hand_written is not None
         lines, length = hand_written.lines, hand_written.length
         num_inputs, num_outputs = hand_written.num_inputs, hand_written.num_outputs
         instruction_budget = int(_load_dataset_json(args.dataset)["instructions"])
-        examples = "not checked, as the Dataset is not Materialized; sat_synth_cpp --assume checks them"
+        examples = "not checked, as the dataset is not materialized; sat_synth_cpp --assume checks them"
     else:
         dataset = _read_dump_argument(args.dump)
         lines, length = build_reference_program(
@@ -755,7 +755,7 @@ def main() -> None:
         instruction_budget = args.instructions
     if length > args.max_generated_instructions:
         raise SystemExit(
-            f"The Reference program has Length {length}, more than "
+            f"The reference program has length {length}, more than "
             f"--max-generated-instructions={args.max_generated_instructions}"
         )
 

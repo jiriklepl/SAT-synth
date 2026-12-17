@@ -55,7 +55,7 @@ def minimum_by_encoding(table, lut3, limit, solver, workdir):
         lines = result.stdout.splitlines()
         if "s SATISFIABLE" in lines:
             _, _, bad = decode.decode(cnf, result.stdout)
-            assert bad == 0, "the decoded Program is wrong"
+            assert bad == 0, "the decoded program is wrong"
             return m
         assert "s UNSATISFIABLE" in lines, result.stdout
     return None

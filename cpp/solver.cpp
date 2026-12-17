@@ -263,7 +263,7 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
     if (!dataset.fully_materialized) {
         if (options.do_all) require_materialized(dataset, "--do-all");
         if (!dataset.quantified)
-            throw std::runtime_error("the Dataset is not Materialized and has no Quantified specification");
+            throw std::runtime_error("the dataset is not materialized and has no quantified specification");
         verifier = std::make_unique<SymbolicVerifier>(dataset.quantified);
     }
     const auto start = Clock::now();

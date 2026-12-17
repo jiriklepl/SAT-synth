@@ -652,7 +652,7 @@ std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const 
             ExprParser parser(node.get<std::string>(), resolve_static_var, no_tuples);
             return eval_scalar(*parser.parse(), env);
         }
-        throw std::runtime_error("Expected integer, boolean, or expression string in the Dataset JSON");
+        throw std::runtime_error("Expected integer, boolean, or expression string in the dataset JSON");
     };
 
     if (specification.contains("constraints")) {
@@ -997,7 +997,7 @@ Dataset build_dataset_from_json(const nlohmann::json &description, const Dataset
         specification = description;
     } else {
         if (!description.contains("type")) {
-            throw std::runtime_error("a Dataset JSON without examples must contain a type");
+            throw std::runtime_error("a dataset JSON without examples must contain a type");
         }
         const std::string name = description.at("type").get<std::string>();
         specification = load_builtin_dataset_json(name);

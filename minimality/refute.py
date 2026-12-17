@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Look for a Program of each Length in a range, with a SAT solver; all Lengths UNSAT is a Lower bound.
+"""Look for a program of each length in a range, with a SAT solver; all lengths UNSAT is a lower bound.
 
     refute.py DATASET.json --sizes 1-5 --lut3 --cube-from 5 --solver ./z3sat --jobs 11 --out results/x.tsv
 
@@ -64,7 +64,7 @@ def solve(command, cnf, timeout, found):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     encode.add_dataset_arguments(ap)
-    ap.add_argument("--sizes", required=True, type=parse_sizes, help="Lengths, e.g. 1-5 or 8")
+    ap.add_argument("--sizes", required=True, type=parse_sizes, help="lengths, e.g. 1-5 or 8")
     ap.add_argument("--cube-from", type=int, default=None, help="split sizes from this one on into cubes")
     ap.add_argument("--cube-gates", default="0", help="instructions to split on, comma separated (default: 0)")
     ap.add_argument("--solver", required=True, help="solver command; the CNF path is appended")
@@ -115,18 +115,18 @@ def main():
                 # A cube keeps the variables of the CNF it was cut from, so the map of that CNF decodes it.
                 lines, example_count, bad = decode.decode(cnf, result[2].read_text())
                 if bad:
-                    sys.exit(f"m={m}: the model of {task[0]} decodes to a Program that is wrong on {bad} Examples")
-                print(f"# Length {m}, correct on all {example_count} Examples")
+                    sys.exit(f"m={m}: the model of {task[0]} decodes to a program that is wrong on {bad} examples")
+                print(f"# length {m}, correct on all {example_count} examples")
                 print("\n".join(lines))
-                table.write(f"# Program of Length {m} found\n")
+                table.write(f"# program of length {m} found\n")
                 return 10
             if set(verdicts) != {"UNSAT"}:
-                table.write(f"# no verdict for Length {m}\n")
+                table.write(f"# no verdict for length {m}\n")
                 status = 2
         if status == 20:
             sizes = f"{args.sizes[0]}..{args.sizes[-1]}"
-            table.write(f"# every Length in {sizes} is unsatisfiable\n")
-            print(f"no Program of any Length in {sizes}", file=sys.stderr)
+            table.write(f"# every length in {sizes} is unsatisfiable\n")
+            print(f"no program of any length in {sizes}", file=sys.stderr)
     return status
 
 

@@ -74,7 +74,7 @@ def decode(cnf_path, model_text):
 def main():
     lines, total, bad = decode(sys.argv[1], Path(sys.argv[2]).read_text())
     print("\n".join(lines))
-    print(f"# mismatches on {total} Examples: {bad}", file=sys.stderr)
+    print(f"# mismatches on {total} examples: {bad}", file=sys.stderr)
     return 1 if bad else 0
 
 

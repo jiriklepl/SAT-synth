@@ -171,19 +171,27 @@ class ReferenceProgramTests(unittest.TestCase):
 
     def test_help_says_that_the_output_is_a_reference_program(self) -> None:
         usage = " ".join(self.build("--help").split())
-        self.assertIn("--output OUTPUT Write the Reference program to this file instead of stdout", usage)
+        self.assertIn("Build a reference program for a dataset", usage)
+        self.assertIn("--output OUTPUT Write the reference program to this file instead of stdout", usage)
         self.assertNotIn("assumption", usage.replace("build_assumptions.py", ""))
 
     def test_help_calls_the_circuit_strategy_a_hand_written_program(self) -> None:
         usage = " ".join(self.build("--help").split())
-        self.assertIn("--strategy {circuit,dnf} Use the hand-written Program of --dataset", usage)
+        self.assertIn("--strategy {circuit,dnf} Use the hand-written program of --dataset when it computes every "
+                      "example", usage)
         self.assertNotIn("gate network", usage)
 
     def test_a_program_longer_than_the_limit_is_refused_with_its_length(self) -> None:
         result = _run([sys.executable, _SCRIPT, "--dataset", "adder", "--max-generated-instructions", "1", "-"],
                       stdin=_dump("adder"))
         self.assertNotEqual(result.returncode, 0)
-        self.assertRegex(result.stderr, r"The Reference program has Length \d+, more than --max-generated-instructions=1")
+        self.assertRegex(result.stderr, r"The reference program has length \d+, more than --max-generated-instructions=1")
+
+    def test_the_header_says_that_the_examples_of_a_dataset_that_is_not_materialized_are_not_checked(self) -> None:
+        program = self.build("--dataset", "excitable")
+        self.assertIn(
+            "# examples: not checked, as the dataset is not materialized; sat_synth_cpp --assume checks them\n", program
+        )
 
     def test_only_datasets_that_are_not_materialized_go_without_a_dump(self) -> None:
         for args in (["--dataset", "life"], ["--dataset", "excitable", "--strategy", "dnf"]):
@@ -235,7 +243,7 @@ class BuildReferenceProgramTests(unittest.TestCase):
             build_reference_program([], 0, 0, strategy="auto")
 
     def test_rejects_examples_with_unset_inputs(self) -> None:
-        with self.assertRaisesRegex(ValueError, "Cannot build a Reference program from Examples with unset Inputs"):
+        with self.assertRaisesRegex(ValueError, "Cannot build a reference program from examples with unset inputs"):
             build_reference_program([{"inputs": [None], "outputs": [True]}], 1, 1)
 
 

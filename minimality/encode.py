@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CNF for "is there a Program of MINIMUM Length, with exactly m instructions, for this dataset?"
+"""CNF for "is there a program of MINIMUM length, with exactly m instructions, for this dataset?"
 
 Reads the JSON of `sat_synth_cpp --dump-dataset` (single output) and writes DIMACS plus a variable map.
 Examples whose Output is a Don't-care constrain nothing and are dropped; "Examples" below are the others.
@@ -87,7 +87,7 @@ def load_examples(path, fix):
     table = {}
     for ins, out in examples:
         if table.setdefault(ins, out) != out:
-            sys.exit("contradictory Examples")
+            sys.exit("contradictory examples")
     return sorted(table.items())
 
 
@@ -394,7 +394,7 @@ def add_dataset_arguments(ap):
     ap.add_argument("--lut3", action="store_true", help="three-input lookup tables in place of two-input gates")
     ap.add_argument("--sym", default=",".join(DEFAULT_SYM), help="minimum-length constraints, or none")
     ap.add_argument("--rows", type=int, default=0,
-                    help="keep only this many Examples, sampled with --seed.  A Program correct on all Examples is "
+                    help="keep only this many examples, sampled with --seed.  A program correct on all examples is "
                          "correct on the sample, so UNSAT on the sample (for every m up to M) carries over")
     ap.add_argument("--seed", type=int, default=0)
 
@@ -410,7 +410,7 @@ def examples_from_arguments(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     add_dataset_arguments(ap)
-    ap.add_argument("-m", type=int, required=True, help="Length")
+    ap.add_argument("-m", type=int, required=True, help="length")
     ap.add_argument("-o", required=True, help="output .cnf (the variable map goes to <output>.map.json)")
     args = ap.parse_args()
 

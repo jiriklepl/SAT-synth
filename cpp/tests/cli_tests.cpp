@@ -236,19 +236,19 @@ std::string collapsed_usage() {
 
 }  // namespace
 
-TEST_CASE("usage text describes --assume as a program text file of fixed Instructions and Outputs") {
-    REQUIRE(collapsed_usage().contains("--assume arg Path to a program text file whose Instructions and Outputs are "
+TEST_CASE("usage text describes --assume as a program text file of fixed instructions and outputs") {
+    REQUIRE(collapsed_usage().contains("--assume arg Path to a program text file whose instructions and outputs are "
                                        "fixed (a complete program is only checked), or - for stdin"));
 }
 
-TEST_CASE("usage text calls what --config and --dataset select a Dataset") {
+TEST_CASE("usage text calls what --config and --dataset select a dataset") {
     const std::string usage = collapsed_usage();
-    REQUIRE(usage.contains("A Dataset is a built-in name (--list-datasets) or a JSON file with explicit Examples or "
-                           "a Quantified specification"));
-    REQUIRE(usage.contains("--config arg Path to a Dataset JSON file"));
-    REQUIRE(usage.contains("--dataset arg Choose a built-in Dataset"));
-    REQUIRE(usage.contains("--make-blif Output the Dataset in BLIF format and exit"));
-    REQUIRE(usage.contains("--dump-dataset Print the Dataset as JSON and exit"));
+    REQUIRE(usage.contains("A dataset is a built-in name (--list-datasets) or a JSON file with explicit examples or "
+                           "a quantified specification"));
+    REQUIRE(usage.contains("--config arg Path to a dataset JSON file"));
+    REQUIRE(usage.contains("--dataset arg Choose a built-in dataset"));
+    REQUIRE(usage.contains("--make-blif Output the dataset in BLIF format and exit"));
+    REQUIRE(usage.contains("--dump-dataset Print the dataset as JSON and exit"));
     REQUIRE_FALSE(usage.contains("JSON config"));
     REQUIRE_FALSE(usage.contains("dataset config"));
     REQUIRE_FALSE(usage.contains("problem specification"));
@@ -279,12 +279,12 @@ TEST_CASE("CLI parses max-materialized-examples, batching, seed, do-all, and dum
     REQUIRE(options.dump_dataset);
 }
 
-TEST_CASE("usage text calls the count that --instructions overrides the Instruction budget") {
-    REQUIRE(collapsed_usage().contains("--instructions arg Override the Dataset's Instruction budget"));
+TEST_CASE("usage text calls the count that --instructions overrides the instruction budget") {
+    REQUIRE(collapsed_usage().contains("--instructions arg Override the dataset's instruction budget"));
 }
 
-TEST_CASE("usage text counts the Instructions of a resynthesis Window") {
+TEST_CASE("usage text counts the instructions of a resynthesis window") {
     REQUIRE(collapsed_usage().contains(
-        "--post-process-resynthesis-maxnodes arg Most Instructions in a resynthesis Window (default: 5, or 4 with "
+        "--post-process-resynthesis-maxnodes arg Most instructions in a resynthesis window (default: 5, or 4 with "
         "--lut3)"));
 }
