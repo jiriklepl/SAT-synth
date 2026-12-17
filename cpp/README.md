@@ -192,7 +192,7 @@ Human-readable progress logs go to stderr. By default, the solver prints high-le
 `--post-process` shortens a correct program by local search after model extraction and before text or BLIF emission. It needs no instruction budget to spare: a typical use is to start from a known circuit.
 
 ```bash
-python3 build_assumptions.py --dataset maze --output maze.assume
+build/release/sat_synth_cpp --dataset maze --dump-dataset | python3 build_assumptions.py --dataset maze - --output maze.assume
 # --instructions is the `required-instructions` value from the header of maze.assume
 build/release/sat_synth_cpp --dataset maze --instructions 62 --assume maze.assume --post-process
 ```
@@ -317,7 +317,7 @@ ctest --test-dir build/debug --output-on-failure
 
 By default, CTest runs the native Catch2 test suite (`cpp_unit_tests`), which includes unit tests for all modules as well as end-to-end CLI integration tests (`cpp/tests/integration_tests.cpp`).
 
-The only Python left in the repository is the assumption builder, which has its own standard-library tests:
+The only Python left in the repository is the assumption builder, which has its own standard-library tests. They run `sat_synth_cpp` (`$SAT_SYNTH_CPP`, or else the first build under `build/`), so build it first:
 
 ```bash
 python3 -m unittest test_build_assumptions

@@ -1,41 +1,63 @@
 #!/usr/bin/env python3
-"""Tests for build_assumptions.py; run with `python3 -m unittest test_build_assumptions`."""
+"""Tests for build_assumptions.py; run with `python3 -m unittest test_build_assumptions`.
+
+The Datasets come from `sat_synth_cpp --dump-dataset`, and `sat_synth_cpp --assume` checks the Reference programs, so
+sat_synth_cpp must be built first. The tests use $SAT_SYNTH_CPP, or else the first build under build/ that exists.
+"""
 
 import functools
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
-from build_assumptions import (
-    available_dataset_names,
-    build_assumption_lines,
-    build_dataset_from_config,
-    default_dataset_config,
-)
+from build_assumptions import build_assumption_lines, read_dump
 
-# The builder silently falls back to an exact DNF, which is several times larger, when its circuit for a dataset
-# does not match the examples. These limits make that fallback fail the test.
+_ROOT = Path(__file__).resolve().parent
+_SCRIPT = _ROOT / "build_assumptions.py"
+
+# Too large for --dump-dataset; their gate networks are built without a dump.
+_NOT_MATERIALIZED = {"excitable", "cyclic"}
+
+# The builder silently falls back to an exact DNF, which is several times larger, when its gate network for a Dataset
+# does not match the Examples. These limits make that fallback fail the test.
 _CIRCUIT_SIZE_LIMITS = {"fluid": 10, "critters": 19, "traffic": 18}
 
 
 @functools.cache
-def _load_spec_dataset(name: str):
-    dataset = build_dataset_from_config(default_dataset_config(name))
-    return dataset.examples, dataset.num_inputs, dataset.num_outputs
+def _sat_synth_cpp() -> Path:
+    if env := os.environ.get("SAT_SYNTH_CPP"):
+        return Path(env)
+    for preset in ("release", "debug", "release-with-debug-info", "debug-sanitize"):
+        candidate = _ROOT / "build" / preset / "sat_synth_cpp"
+        if candidate.is_file():
+            return candidate
+    raise RuntimeError("build sat_synth_cpp first (cmake --build --preset release), or set SAT_SYNTH_CPP")
 
 
-def _outputs_by_input(name: str) -> dict[tuple[bool, ...], list[bool | None]]:
-    examples, _, _ = _load_spec_dataset(name)
-    return {tuple(ex["inputs"]): ex["outputs"] for ex in examples}
+def _run(command: list[str | Path], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([str(part) for part in command], input=stdin, capture_output=True, text=True, check=False)
 
 
-def _bits(value: int, width: int) -> list[bool]:
-    return [(value & (1 << bit)) != 0 for bit in range(width)]
+@functools.cache
+def _run_dump(name: str) -> subprocess.CompletedProcess[str]:
+    return _run([_sat_synth_cpp(), "--dataset", name, "--dump-dataset", "--quiet"])
 
 
-def _state_bits(states: list[int], width: int) -> list[bool]:
-    result: list[bool] = []
-    for state in states:
-        result.extend(_bits(state, width))
-    return result
+def _dump(name: str) -> str:
+    """The text of `sat_synth_cpp --dataset NAME --dump-dataset`."""
+    result = _run_dump(name)
+    if result.returncode != 0:
+        raise AssertionError(f"--dump-dataset failed for {name}: {result.stderr}")
+    return result.stdout
+
+
+def _required_instructions(program: str) -> int:
+    return int(next(line.split(":")[1] for line in program.splitlines() if line.startswith("# required-instructions:")))
 
 
 def _eval_assumption_lines(lines: list[str], inputs: list[bool], num_outputs: int) -> list[bool]:
@@ -69,39 +91,36 @@ def _eval_assumption_lines(lines: list[str], inputs: list[bool], num_outputs: in
     return [bool(output) for output in outputs]
 
 
-class BuildAssumptionsTests(unittest.TestCase):
-    def test_dnf_matches_examples(self) -> None:
-        examples = [
-            {"inputs": [False, False], "outputs": [False]},
-            {"inputs": [False, True], "outputs": [True]},
-            {"inputs": [True, False], "outputs": [True]},
-            {"inputs": [True, True], "outputs": [False]},
-        ]
-        lines, required_instructions = build_assumption_lines(examples, 2, 1)
+class ReferenceProgramTests(unittest.TestCase):
+    def build(self, *args: str, stdin: str | None = None) -> str:
+        result = _run([sys.executable, _SCRIPT, *args], stdin=stdin)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
 
-        self.assertGreater(required_instructions, 0)
-        for ex in examples:
-            self.assertEqual(_eval_assumption_lines(lines, ex["inputs"], 1), ex["outputs"])
+    def assert_passes_assume(self, program: str, dataset_args: list[str]) -> None:
+        """`sat_synth_cpp --assume` checks the program on every Example of the Dataset."""
+        with tempfile.NamedTemporaryFile("w", suffix=".assume") as file:
+            file.write(program)
+            file.flush()
+            result = _run([
+                _sat_synth_cpp(), *dataset_args, "--instructions", str(_required_instructions(program)),
+                "--assume", file.name, "--quiet",
+            ])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_circuit_uses_life_compressed_circuit(self) -> None:
-        examples, num_inputs, num_outputs = _load_spec_dataset("life-compressed")
-        lines, required_instructions = build_assumption_lines(
-            examples,
-            num_inputs,
-            num_outputs,
-            dataset_name="life-compressed",
-            strategy="circuit",
-        )
+    def test_reads_the_dump_from_a_file(self) -> None:
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as dump:
+            dump.write(_dump("life-compressed"))
+            dump.flush()
+            program = self.build("--dataset", "life-compressed", dump.name)
+        self.assertLess(_required_instructions(program), 100)
+        self.assert_passes_assume(program, ["--dataset", "life-compressed"])
 
-        self.assertLess(required_instructions, 100)
-        for ex in examples:
-            self.assertEqual(_eval_assumption_lines(lines, ex["inputs"], num_outputs), ex["outputs"])
+    def test_reads_the_dump_from_stdin(self) -> None:
+        program = self.build("--dataset", "traffic", "-", stdin=_dump("traffic"))
+        self.assert_passes_assume(program, ["--dataset", "traffic"])
 
-    def test_rejects_removed_auto_strategy(self) -> None:
-        with self.assertRaisesRegex(ValueError, "Unknown assumption strategy"):
-            build_assumption_lines([], 0, 0, strategy="auto")
-
-    def test_circuit_matches_cellular_automata_specs(self) -> None:
+    def test_cellular_automaton_gate_networks_pass_assume(self) -> None:
         for name in [
             "gol",
             "life",
@@ -123,52 +142,100 @@ class BuildAssumptionsTests(unittest.TestCase):
             "traffic",
         ]:
             with self.subTest(name=name):
-                examples, num_inputs, num_outputs = _load_spec_dataset(name)
-                lines, required_instructions = build_assumption_lines(
-                    examples,
-                    num_inputs,
-                    num_outputs,
-                    dataset_name=name,
-                    strategy="circuit",
-                )
-                self.assertGreater(required_instructions, 0)
-                if name in _CIRCUIT_SIZE_LIMITS:
-                    self.assertLessEqual(required_instructions, _CIRCUIT_SIZE_LIMITS[name])
-                for ex in examples:
-                    self.assertEqual(_eval_assumption_lines(lines, ex["inputs"], num_outputs), ex["outputs"])
+                if name in _NOT_MATERIALIZED:
+                    program = self.build("--dataset", name)
+                else:
+                    program = self.build("--dataset", name, "-", stdin=_dump(name))
+                self.assertLessEqual(_required_instructions(program), _CIRCUIT_SIZE_LIMITS.get(name, 2000))
+                self.assert_passes_assume(program, ["--dataset", name])
 
-    def test_declarative_dataset_specs_are_registered(self) -> None:
-        spec_names = set(available_dataset_names())
-        for name in [
-            "adder",
-            "gol",
-            "gol1",
-            "gol2",
-            "sloppy-adder",
-            "sloppy-adder3",
-            "life",
-            "life-compressed",
-            "maze",
-            "maze-compressed",
-            "brian",
-            "brian-compressed",
-            "fire",
-            "fire-compressed",
-            "wire",
-            "wire-compressed",
-            "excitable",
-            "excitable-compressed",
-            "cyclic",
-            "cyclic-compressed",
-            "fluid",
-            "critters",
-            "traffic",
-        ]:
-            self.assertIn(name, spec_names)
-            examples, num_inputs, num_outputs = _load_spec_dataset(name)
-            self.assertGreater(len(examples), 0)
-            self.assertGreater(num_inputs, 0)
-            self.assertGreater(num_outputs, 0)
+    def test_states_sets_the_state_count_of_the_gate_network(self) -> None:
+        for name in ["excitable", "cyclic"]:
+            with self.subTest(name=name), tempfile.NamedTemporaryFile("w", suffix=".json") as config:
+                json.dump({"type": name, name: {"states": 3}}, config)
+                config.flush()
+                dump = _run([_sat_synth_cpp(), "--config", config.name, "--dump-dataset", "--quiet"]).stdout
+                program = self.build("--dataset", name, "--states", "3", "-", stdin=dump)
+                # An exact DNF of these 19683 Examples would be far longer.
+                self.assertLessEqual(_required_instructions(program), 100)
+                self.assert_passes_assume(program, ["--config", config.name])
+
+    def test_a_dataset_without_a_gate_network_gets_a_dnf(self) -> None:
+        program = self.build("--dataset", "adder", "-", stdin=_dump("adder"))
+        self.assert_passes_assume(program, ["--dataset", "adder"])
+
+    def test_strategy_dnf_passes_assume(self) -> None:
+        program = self.build("--dataset", "life-compressed", "--strategy", "dnf", "-", stdin=_dump("life-compressed"))
+        self.assertGreater(_required_instructions(program), 28)
+        self.assert_passes_assume(program, ["--dataset", "life-compressed"])
+
+    def test_only_datasets_that_are_not_materialized_go_without_a_dump(self) -> None:
+        for args in (["--dataset", "life"], ["--dataset", "excitable", "--strategy", "dnf"]):
+            with self.subTest(args=args):
+                result = _run([sys.executable, _SCRIPT, *args])
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("error:", result.stderr)
+
+    def test_every_dataset_is_dumped_or_has_a_gate_network_that_needs_no_dump(self) -> None:
+        names = _run([_sat_synth_cpp(), "--list-datasets"]).stdout.split()
+        self.assertIn("life", names)
+        for name in names:
+            with self.subTest(name=name):
+                result = _run_dump(name)
+                self.assertEqual(result.returncode != 0, name in _NOT_MATERIALIZED, result.stderr)
+
+
+class BuildAssumptionLinesTests(unittest.TestCase):
+    def test_dnf_matches_examples(self) -> None:
+        examples = [
+            {"inputs": [False, False], "outputs": [False]},
+            {"inputs": [False, True], "outputs": [True]},
+            {"inputs": [True, False], "outputs": [True]},
+            {"inputs": [True, True], "outputs": [False]},
+        ]
+        lines, required_instructions = build_assumption_lines(examples, 2, 1)
+
+        self.assertGreater(required_instructions, 0)
+        for ex in examples:
+            self.assertEqual(_eval_assumption_lines(lines, ex["inputs"], 1), ex["outputs"])
+
+    def test_falls_back_to_dnf_when_the_gate_network_gets_an_example_wrong(self) -> None:
+        dataset = read_dump(io.StringIO(_dump("life-compressed")))
+        flipped = [dict(ex) for ex in dataset.examples]
+        flipped[0] = {"inputs": flipped[0]["inputs"], "outputs": [not flipped[0]["outputs"][0]]}
+        _, network_length = build_assumption_lines(
+            dataset.examples, dataset.num_inputs, dataset.num_outputs, dataset_name="life-compressed"
+        )
+        lines, length = build_assumption_lines(
+            flipped, dataset.num_inputs, dataset.num_outputs, dataset_name="life-compressed"
+        )
+
+        self.assertGreater(length, network_length)
+        for ex in flipped:
+            self.assertEqual(_eval_assumption_lines(lines, ex["inputs"], 1), ex["outputs"])
+
+    def test_rejects_removed_auto_strategy(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Unknown assumption strategy"):
+            build_assumption_lines([], 0, 0, strategy="auto")
+
+
+def _bits(value: int, width: int) -> list[bool]:
+    return [(value & (1 << bit)) != 0 for bit in range(width)]
+
+
+def _state_bits(states: list[int], width: int) -> list[bool]:
+    result: list[bool] = []
+    for state in states:
+        result.extend(_bits(state, width))
+    return result
+
+
+def _outputs_by_input(name: str) -> dict[tuple[bool, ...], list[bool | None]]:
+    return {tuple(ex["inputs"]): ex["outputs"] for ex in read_dump(io.StringIO(_dump(name))).examples}
+
+
+class InputLayoutTests(unittest.TestCase):
+    """The gate networks read the Inputs in the layout that these Examples pin down."""
 
     def test_life_raw_birth_rule(self) -> None:
         by_input = _outputs_by_input("life")
@@ -177,10 +244,9 @@ class BuildAssumptionsTests(unittest.TestCase):
         self.assertEqual(by_input[tuple(_state_bits(states, 1))], [True])
 
     def test_life_compressed_birth_rule(self) -> None:
-        examples, num_inputs, num_outputs = _load_spec_dataset("life-compressed")
         by_input = _outputs_by_input("life-compressed")
 
-        self.assertEqual((len(examples), num_inputs, num_outputs), (96, 7, 1))
+        self.assertEqual(len(by_input), 96)
         self.assertEqual(by_input[tuple(_bits(1, 2) + _bits(1, 2) + _bits(1, 2) + [False])], [True])
 
     def test_fire_spread_and_ash_rules(self) -> None:
@@ -193,10 +259,9 @@ class BuildAssumptionsTests(unittest.TestCase):
         self.assertEqual(by_input[tuple(_state_bits(ash_without_fire_neighbor, 2))], _bits(0, 2))
 
     def test_fire_compressed_spread_and_ash_rules(self) -> None:
-        examples, num_inputs, num_outputs = _load_spec_dataset("fire-compressed")
         by_input = _outputs_by_input("fire-compressed")
 
-        self.assertEqual((len(examples), num_inputs, num_outputs), (48, 6, 2))
+        self.assertEqual(len(by_input), 48)
         self.assertEqual(by_input[tuple(_bits(1, 1) + _bits(0, 2) + _bits(0, 1) + _bits(1, 2))], _bits(2, 2))
         self.assertEqual(by_input[tuple(_bits(0, 1) + _bits(0, 2) + _bits(0, 1) + _bits(3, 2))], _bits(0, 2))
 
@@ -207,16 +272,13 @@ class BuildAssumptionsTests(unittest.TestCase):
         self.assertEqual(by_input[tuple(_bits(1, 2) + _bits(1, 2) + _bits(1, 2) + _bits(1, 2))], _bits(1, 2))
 
     def test_excitable_and_cyclic_compressed_predicates(self) -> None:
-        excitable_examples, excitable_inputs, excitable_outputs = _load_spec_dataset("excitable-compressed")
-        cyclic_examples, cyclic_inputs, cyclic_outputs = _load_spec_dataset("cyclic-compressed")
-
         excitable_by_input = _outputs_by_input("excitable-compressed")
         cyclic_by_input = _outputs_by_input("cyclic-compressed")
 
-        self.assertEqual((len(excitable_examples), excitable_inputs, excitable_outputs), (384, 9, 3))
+        self.assertEqual(len(excitable_by_input), 384)
         self.assertEqual(excitable_by_input[tuple(_bits(1, 2) + _bits(0, 2) + _bits(0, 2) + _bits(0, 3))], _bits(1, 3))
 
-        self.assertEqual((len(cyclic_examples), cyclic_inputs, cyclic_outputs), (1536, 11, 5))
+        self.assertEqual(len(cyclic_by_input), 1536)
         self.assertEqual(cyclic_by_input[tuple(_bits(1, 2) + _bits(0, 2) + _bits(0, 2) + _bits(31, 5))], _bits(0, 5))
 
     def test_critters_block_rules(self) -> None:

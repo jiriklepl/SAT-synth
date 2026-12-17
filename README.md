@@ -43,15 +43,17 @@ ctest --test-dir build/release --output-on-failure
 
 ## Building Reference Assumptions (`build_assumptions.py`)
 
-`build_assumptions.py` reads the declarative dataset specifications in `cpp/datasets/*.json` directly using only the Python standard library:
+`build_assumptions.py` builds a Reference program for a Dataset. It reads the Dataset's Examples from `sat_synth_cpp --dump-dataset`, from a file or from stdin (`-`), and needs only the Python standard library:
 
 ```bash
-python3 build_assumptions.py --dataset life-compressed --output /tmp/life-compressed.assume
+./build/release/sat_synth_cpp --dataset life-compressed --dump-dataset > /tmp/life-compressed.json
+python3 build_assumptions.py --dataset life-compressed /tmp/life-compressed.json --output /tmp/life-compressed.assume
 ./build/release/sat_synth_cpp --dataset life-compressed --instructions 28 --assume /tmp/life-compressed.assume --post-process
 ```
 
 `build_assumptions.py` emits a complete program in the `--assume` file format accepted by `sat_synth_cpp`. A complete assumed program is checked against the dataset directly, without a solver query, so this is also the way to verify or post-process a program you already have.
-The default `circuit` strategy uses generated gate networks for supported cellular automata datasets and falls back to exact DNF for other datasets. Use `--strategy dnf` to force the truth-table construction. If the header reports `required-instructions`, pass that value with `--instructions` when it differs from the dataset default.
+The default `circuit` strategy uses the hand-written gate network of the cellular automaton dataset named by `--dataset` if it computes every Example, and falls back to exact DNF otherwise. Use `--strategy dnf` to force the truth-table construction. If the header reports `required-instructions`, pass that value with `--instructions` when it differs from the dataset default.
+`excitable` and `cyclic` are not Materialized, so `--dump-dataset` refuses them; `python3 build_assumptions.py --dataset cyclic` builds their gate networks without a dump, and `sat_synth_cpp --assume` checks them symbolically. `--states` sets the number of states per cell of these two and of their compressed variants.
 
 ## Lower Bounds (`minimality/`)
 
