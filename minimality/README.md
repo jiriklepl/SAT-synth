@@ -21,11 +21,12 @@
 2. **The arguments on this page hold**: each extra constraint is satisfied by some Program of minimum Length, and the restriction lemma is correct. The lemma also held on all 37 of those random functions to which it applies.
 3. **The solver is right when it says UNSAT.** The LUT3 refutation was run with two unrelated solvers (the SAT core of z3 4.13.3 and CryptoMiniSat 5.11) and they agree on all 39 instances. The gate refutations were run with z3 only.
 
-For the exhaustive search it rests on [the argument below](#exhaustive-search-gates) and on the code, which `validate_exhaust.py` compares with three independent sources:
+For the exhaustive search it rests on [the argument below](#exhaustive-search-gates) and on the code, which was checked in four ways, all but the third by `validate_exhaust.py`:
 
 1. **An enumeration without any pruning.** On 244 random partial functions of three and four inputs, 154 of them with symmetries, both find the same sets of gate functions at every Length up to the minimum. For `[sum = 3]` and `gol2`, the sets found with and without the use of symmetries agree.
 2. **The CNF encoder with a SAT solver.** Both find the same minimum on 90 random partial functions of four to six inputs.
-3. **Known Programs for `gol` itself.** A full adder of 5 gates, an OR and one of the 924 minimal Programs for `gol2` make a Program of 14 gates. With all pruning in force for 14 gates, the search finds each of 4,000 such Programs among its own gate functions.
+3. **A second run.** Two complete runs for 13 gates, on different machines, kept the same number of sets for every number of gates.
+4. **Known Programs for `gol` itself.** A full adder of 5 gates, an OR and one of the 924 minimal Programs for `gol2` make a Program of 14 gates. With all pruning in force for 14 gates, the search finds each of 4,000 such Programs among its own gate functions.
 
 The validation also fails, as it should, for each of five deliberate mistakes in the search that were tried.
 
@@ -174,7 +175,9 @@ All times are solver seconds summed over the runs of one length, on one core eac
 | 10 | refuted | 336,764 | 0.4 |
 | 11 | refuted | 10,671,618 | 13.1 |
 | 12 | refuted | 380,029,772 | 487.4 |
-| 13 | refuted | 15,020,333,431 | 40,664.4 on another machine, less than 11 minutes on all its cores |
+| 13 | refuted | 15,020,333,431 | 20,419.2 |
+
+Length 13 was also run on a second machine, in 40,664.4 s of processor time and less than 11 minutes on all its cores. Both runs kept the same numbers of sets.
 
 **`gol`, LUT3, z3** ([`results/gol-lut3.z3.tsv`](results/gol-lut3.z3.tsv))
 
