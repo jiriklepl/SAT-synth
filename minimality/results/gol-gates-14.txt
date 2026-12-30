@@ -1,5 +1,5 @@
 # dataset: gol (also correct for life-compressed)
-# best known program with gates; found by sat_synth_cpp
+# minimal: lengths 1-13 are refuted, see gol-gates.exhaust.tsv; found by sat_synth_cpp
 # check with: --dataset gol --budget 14 --assume <this-file>
 T0: AND(I1, I3)
 T1: AND(I0, I2)

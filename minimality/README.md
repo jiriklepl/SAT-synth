@@ -7,7 +7,7 @@
 | Function | Instructions | Best known | Proven lower bound | Status |
 |---|---|---|---|---|
 | `gol` (= `life-compressed`) | LUT3 | 6 | 6 | **minimal** |
-| `gol` (= `life-compressed`) | gates | 14 | 13 | open |
+| `gol` (= `life-compressed`) | gates | 14 | 14 | **minimal** |
 | `[sum = 3]`: `gol` with `alive = 0` | gates | 9 | 9 | **minimal** |
 | `gol2` | gates | 8 | 8 | **minimal** |
 | `gol2` | LUT3 | 4 | 4 | **minimal** |
@@ -31,9 +31,7 @@ The validation also fails, as it should, for each of five deliberate mistakes in
 
 ## What is open
 
-Whether `gol` has a Program of 13 gates. If it has none, 14 gates are minimal.
-
-The restriction lemma below cannot decide this. It gives `C(gol) ≥ C([sum = 3]) + 1`, and 9 gates are minimal for `[sum = 3]`, so it gives 10 and nothing more. (Until the 9-gate Program was found, the best known one had 13 gates, and a proof that 13 are minimal would have settled 14 for `gol`.) The CNF encoding is too slow: each further gate cost 20 to 30 times more solver time on `[sum = 3]`, 7 s, 220 s and 5,849 s for 6, 7 and 8 gates. The exhaustive search refuted 8 gates for `[sum = 3]` in less than 0.1 s and 12 gates for `gol` in 8 minutes; about 6 core-hours are expected for 13.
+No minimum in the table is open any more. What is missing is a reason for the 14 gates that one could read, and a certificate that a verified checker could check: the refutation of 13 gates is a search that keeps 15 billion sets of functions, and rests on the points above. The [restriction lemma](#restriction-lemma-gates) proves 12 with a far smaller computation, and says at its end what a proof of 14 along those lines would need.
 
 ## Method
 
@@ -136,8 +134,8 @@ python3 validate.py ../build/release/sat_synth_cpp --lut3
 ./build_exhaust.sh                                    # needs AVX2 and a C++20 compiler, best Clang 22 or newer
 ../build/release/sat_synth_cpp --dataset gol2 --dump-dataset > work/gol2.json
 
-# gol needs 13 gates
-python3 exhaust.py work/gol.json --lengths 1-12 --threads 10 --out results/gol-gates.exhaust.tsv
+# 14 gates are minimal for gol: lengths 1-13, 6 to 11 hours of processor time; continues if it was interrupted
+python3 exhaust.py work/gol.json --lengths 1-13 --threads 10 --out results/gol-gates.exhaust.tsv
 
 # 9 gates are minimal for [sum = 3], and 8 for gol2
 python3 exhaust.py work/gol.json --fix 6=0 --lengths 1-9 --out results/gol-alive0-gates.exhaust.tsv
@@ -176,6 +174,7 @@ All times are solver seconds summed over the runs of one length, on one core eac
 | 10 | refuted | 336,764 | 0.4 |
 | 11 | refuted | 10,671,618 | 13.1 |
 | 12 | refuted | 380,029,772 | 487.4 |
+| 13 | refuted | 15,020,333,431 | 40,664.4 on another machine, less than 11 minutes on all its cores |
 
 **`gol`, LUT3, z3** ([`results/gol-lut3.z3.tsv`](results/gol-lut3.z3.tsv))
 
@@ -209,6 +208,8 @@ All times are solver seconds summed over the runs of one length, on one core eac
 | 6 | 1 | UNSAT | 7.0 | 7.0 |
 | 7 | 63 | all UNSAT | 219.9 | 11.7 |
 | 8 | 63 | all UNSAT | 5849.3 | 380.9 |
+
+Each further gate cost 20 to 30 times more solver time, which put 13 gates for `gol` out of reach of this encoding. The exhaustive search refutes 8 gates for `[sum = 3]` in less than 0.1 s.
 
 **`gol` directly, gates, z3** ([`results/gol-gates.z3.tsv`](results/gol-gates.z3.tsv))
 
