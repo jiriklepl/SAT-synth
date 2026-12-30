@@ -8,12 +8,12 @@
 |---|---|---|---|---|
 | `gol` (= `life-compressed`) | LUT3 | 6 | 6 | **minimal** |
 | `gol` (= `life-compressed`) | gates | 14 | 10 | open |
-| `[sum = 3]`: `gol` with `alive = 0` | gates | 13 | 9 | open |
+| `[sum = 3]`: `gol` with `alive = 0` | gates | 9 | 9 | **minimal** |
 | `gol2` | gates | 8 | 8 | **minimal** |
 | `gol2` | LUT3 | 4 | 4 | **minimal** |
 | `gol` with `alive = 0` and `right < 2` | gates | 6 | 6 | **minimal** |
 
-`gol` and `life-compressed` are the same partial function: seven inputs, 96 Examples, and identical Examples in their `--dump-dataset` output. The best known programs are in [`results/`](results/): [`gol-gates-14.txt`](results/gol-gates-14.txt), [`gol-lut3-6.txt`](results/gol-lut3-6.txt) and [`gol-alive0-gates-13.txt`](results/gol-alive0-gates-13.txt). Gates are AND, OR and XOR over two of {constant 1, inputs, earlier instructions}, so a NOT costs a gate. A LUT3 is any function of three sources, so constants and complements are free.
+`gol` and `life-compressed` are the same partial function: seven inputs, 96 Examples, and identical Examples in their `--dump-dataset` output. The best known programs are in [`results/`](results/): [`gol-gates-14.txt`](results/gol-gates-14.txt), [`gol-lut3-6.txt`](results/gol-lut3-6.txt) and [`gol-alive0-gates-9.txt`](results/gol-alive0-gates-9.txt). Gates are AND, OR and XOR over two of {constant 1, inputs, earlier instructions}, so a NOT costs a gate. A LUT3 is any function of three sources, so constants and complements are free.
 
 "Proven" here means that a SAT solver answered UNSAT for every shorter length. There is no proof object, so the claim rests on three things:
 
@@ -23,7 +23,9 @@
 
 ## What is open
 
-Showing that 14 gates are minimal for `gol` needs a refutation of 12 gates for `[sum = 3]` (see the lemma below). Each further gate cost 20 to 30 times more solver time (7 s, 220 s and 5,849 s for 6, 7 and 8 gates), which puts 12 gates somewhere between 30 and 150 core-years with this method. The 9-gate refutation, which would raise the bound for `gol` to 11, should take about 40 core-hours; it was started and stopped with 13 of 63 cubes done, all UNSAT.
+Whether `gol` has a Program of 10, 11, 12 or 13 gates.
+
+The restriction lemma below cannot decide it. It gives `C(gol) ≥ C([sum = 3]) + 1`, and 9 gates are minimal for `[sum = 3]`, so it gives 10 and nothing more. (Until the 9-gate Program was found, the best known one had 13 gates, and a proof that 13 are minimal would have settled 14 for `gol`.) Any longer Length has to be refuted for `gol` itself. With the CNF encoding each further gate cost 20 to 30 times more solver time on `[sum = 3]`: 7 s, 220 s and 5,849 s for 6, 7 and 8 gates.
 
 ## Method
 
@@ -65,7 +67,7 @@ The normal form does not depend on the order (padding uses inputs only), so the 
 
 **Corollary.** Write `C(f)` for the least number of gates of a Program for `f`, its circuit complexity (the literature calls a Program a circuit). If `f` depends on `x` and `f0` is not 0 on all its Examples, then `C(f) ≥ C(f0) + 1`, since some gate must read `x`.
 
-For `gol` and `x = alive`, `f0` is `[sum = 3]` on 48 Examples, so `C(gol) ≥ C([sum = 3]) + 1`. The known Programs meet this bound exactly: in [`results/gol-gates-14.txt`](results/gol-gates-14.txt) only `T10: OR(I6, T5)` reads `alive`, and replacing `T10` by `T5` gives the 13-gate Program for `[sum = 3]` in [`results/gol-alive0-gates-13.txt`](results/gol-alive0-gates-13.txt). So 14 gates are minimal for `gol` if 13 gates are minimal for `[sum = 3]`.
+For `gol` and `x = alive`, `f0` is `[sum = 3]` on 48 Examples, so `C(gol) ≥ C([sum = 3]) + 1 = 10`. The lemma cannot give more, because `[sum = 3]` has a Program of 9 gates ([`results/gol-alive0-gates-9.txt`](results/gol-alive0-gates-9.txt)). The known Program for `gol` does not come close to it: in [`results/gol-gates-14.txt`](results/gol-gates-14.txt) only `T10: OR(I6, T5)` reads `alive`, and replacing `T10` by `T5` leaves 13 gates for `[sum = 3]` ([`results/gol-alive0-gates-13.txt`](results/gol-alive0-gates-13.txt)), four more than it needs.
 
 The lemma does not hold for `x = 1` (an XOR becomes a NOT, which is a gate), and it has no counterpart for tables.
 

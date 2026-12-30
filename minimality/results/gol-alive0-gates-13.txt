@@ -1,5 +1,5 @@
 # gol on the examples with alive = 0, i.e. [sum = 3]; I6 (alive) is not read
-# best known program: gol-gates-14.txt with T10: OR(I6, T5) replaced by T5
+# gol-gates-14.txt with T10: OR(I6, T5) replaced by T5; not minimal, see gol-alive0-gates-9.txt
 T0: AND(I1, I3)
 T1: AND(I0, I2)
 T2: XOR(T0, T1)

@@ -1,0 +1,16 @@
+# gol on the examples with alive = 0, i.e. [sum = 3]; I6 (alive) is not read
+# minimal: lengths 1-8 are refuted, see gol-alive0-gates.z3.tsv
+# check with: --dataset <this-json> --budget 9 --assume <this-file>, where <this-json> holds
+#   {"type": "gol", "gol": {"include_alive": false}}
+# T4 is the low bit of the sum.  If it is 1, the carry of the low bits is T0, and T0 and I3 are never both 1 because
+# center < 3.  T7 is then 1 iff exactly one of I1, I5 and (I3 or T0) is, so that the high part of the sum is 1.
+T0: AND(I0, I2)
+T1: XOR(I0, I2)
+T2: XOR(I1, I3)
+T3: AND(I1, I5)
+T4: XOR(I4, T1)
+T5: XOR(T0, T2)
+T6: OR(T3, T5)
+T7: XOR(I5, T6)
+T8: AND(T4, T7)
+OUT0: T8
