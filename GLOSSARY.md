@@ -100,7 +100,10 @@ _Avoid_: assumptions, known circuit
 A **Length** below which no **Program** computes a given **Function**, shown by a **Refutation** of every smaller **Length**.
 
 **Refutation**:
-A SAT solver's UNSAT answer to "some **Program** of **Length** m computes the **Function**".
+A computation that ends with "no **Program** of **Length** m computes the **Function**": a SAT solver's UNSAT answer, or an exhaustive search that finds none.
+
+**Support**:
+In the exhaustive search, a set of **Sources** that the **Gates** still to come may read. Their values determine the **Output** on every **Example**.
 
 **Minimal**:
 Said of a **Program** whose **Length** equals a proven **Lower bound**.

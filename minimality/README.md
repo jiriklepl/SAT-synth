@@ -1,13 +1,13 @@
 # Lower bounds on program length
 
-`sat_synth_cpp` finds short programs. This directory asks the opposite question: is a program it found the shortest one? It holds a separate CNF encoder built for refuting lengths, a driver that runs a SAT solver on it, and the results obtained for `gol` in December 2026.
+`sat_synth_cpp` finds short programs. This directory asks the opposite question: is a program it found the shortest one? It holds two ways to refute a Length, and the results obtained with them for `gol` in December 2026: a CNF encoder with a driver that runs a SAT solver on it (tables and gates), and an exhaustive search over sets of gate functions (gates only, but thousands of times faster).
 
 ## Results
 
 | Function | Instructions | Best known | Proven lower bound | Status |
 |---|---|---|---|---|
 | `gol` (= `life-compressed`) | LUT3 | 6 | 6 | **minimal** |
-| `gol` (= `life-compressed`) | gates | 14 | 10 | open |
+| `gol` (= `life-compressed`) | gates | 14 | 13 | open |
 | `[sum = 3]`: `gol` with `alive = 0` | gates | 9 | 9 | **minimal** |
 | `gol2` | gates | 8 | 8 | **minimal** |
 | `gol2` | LUT3 | 4 | 4 | **minimal** |
@@ -15,17 +15,25 @@
 
 `gol` and `life-compressed` are the same partial function: seven inputs, 96 Examples, and identical Examples in their `--dump-dataset` output. The best known programs are in [`results/`](results/): [`gol-gates-14.txt`](results/gol-gates-14.txt), [`gol-lut3-6.txt`](results/gol-lut3-6.txt) and [`gol-alive0-gates-9.txt`](results/gol-alive0-gates-9.txt). Gates are AND, OR and XOR over two of {constant 1, inputs, earlier instructions}, so a NOT costs a gate. A LUT3 is any function of three sources, so constants and complements are free.
 
-"Proven" here means that a SAT solver answered UNSAT for every shorter length. There is no proof object, so the claim rests on three things:
+"Proven" here means that every shorter Length was refuted: by the exhaustive search for `gol` with gates, by a SAT solver's UNSAT answer for the tables, and by both for `[sum = 3]` and `gol2` with gates. There is no proof object. For the SAT solver the claim rests on three things:
 
 1. **The encoder writes the problem it claims to write.** It finds the same minimum as `sat_synth_cpp` without symmetry breaking on 40 random four-input partial functions with gates (minima of 1 to 7 gates) and 40 with tables (1 to 3 tables, so a light test), it reproduces the known minima of `gol2`, and every model it produces is decoded and checked on the Examples.
 2. **The arguments on this page hold**: each extra constraint is satisfied by some Program of minimum Length, and the restriction lemma is correct. The lemma also held on all 37 of those random functions to which it applies.
 3. **The solver is right when it says UNSAT.** The LUT3 refutation was run with two unrelated solvers (the SAT core of z3 4.13.3 and CryptoMiniSat 5.11) and they agree on all 39 instances. The gate refutations were run with z3 only.
 
+For the exhaustive search it rests on [the argument below](#exhaustive-search-gates) and on the code, which `validate_exhaust.py` compares with three independent sources:
+
+1. **An enumeration without any pruning.** On 244 random partial functions of three and four inputs, 154 of them with symmetries, both find the same sets of gate functions at every Length up to the minimum. For `[sum = 3]` and `gol2`, the sets found with and without the use of symmetries agree.
+2. **The CNF encoder with a SAT solver.** Both find the same minimum on 90 random partial functions of four to six inputs.
+3. **Known Programs for `gol` itself.** A full adder of 5 gates, an OR and one of the 924 minimal Programs for `gol2` make a Program of 14 gates. With all pruning in force for 14 gates, the search finds each of 4,000 such Programs among its own gate functions.
+
+The validation also fails, as it should, for each of five deliberate mistakes in the search that were tried.
+
 ## What is open
 
-Whether `gol` has a Program of 10, 11, 12 or 13 gates.
+Whether `gol` has a Program of 13 gates. If it has none, 14 gates are minimal.
 
-The restriction lemma below cannot decide it. It gives `C(gol) ≥ C([sum = 3]) + 1`, and 9 gates are minimal for `[sum = 3]`, so it gives 10 and nothing more. (Until the 9-gate Program was found, the best known one had 13 gates, and a proof that 13 are minimal would have settled 14 for `gol`.) Any longer Length has to be refuted for `gol` itself. With the CNF encoding each further gate cost 20 to 30 times more solver time on `[sum = 3]`: 7 s, 220 s and 5,849 s for 6, 7 and 8 gates.
+The restriction lemma below cannot decide this. It gives `C(gol) ≥ C([sum = 3]) + 1`, and 9 gates are minimal for `[sum = 3]`, so it gives 10 and nothing more. (Until the 9-gate Program was found, the best known one had 13 gates, and a proof that 13 are minimal would have settled 14 for `gol`.) The CNF encoding is too slow: each further gate cost 20 to 30 times more solver time on `[sum = 3]`, 7 s, 220 s and 5,849 s for 6, 7 and 8 gates. The exhaustive search refuted 8 gates for `[sum = 3]` in less than 0.1 s and 12 gates for `gol` in 8 minutes; about 6 core-hours are expected for 13.
 
 ## Method
 
@@ -71,6 +79,24 @@ For `gol` and `x = alive`, `f0` is `[sum = 3]` on 48 Examples, so `C(gol) ≥ C(
 
 The lemma does not hold for `x = 1` (an XOR becomes a NOT, which is a gate), and it has no counterpart for tables.
 
+### Exhaustive search (gates)
+
+`exhaust.cpp` needs no SAT solver. It uses that `gol` has few Examples: the values of a gate on all of them fit into two machine words. What matters about a gate for the rest of a Program is only this function, so the search enumerates **sets of gate functions** instead of Programs. It takes the lengths `m = 1, 2, …` in turn and relies on the refutation of every smaller Length. All functions are compared by their values on the Examples, and `f` is the target.
+
+**What is searched.** In a Program of minimum Length `m` the gates compute `m` different functions, none of them a constant or an input (see `distinct` and `distinct2` above). Call a set of functions *closed* if its members can be ordered so that each is one gate over the constant 1, the inputs and earlier members. Then a Program of `m` gates exists if and only if some closed set of `m` functions contains `f`; call it a *solution*.
+
+**Each set once.** A node of the search tree is a closed set `S` with a list of *options*, functions that one more gate over `S` can compute. The branch of an option adds it to `S` and excludes the options listed before it from the whole subtree; new options go to the end of the list. If a closed set `T` contains `S` and no excluded option, exactly one branch leads towards it, that of the first option in `T`. So no closed set is missed, and none is visited twice.
+
+**Reads.** Let `T` be a solution and let the node `S` be a part of it. Each gate in `S` has the two sources with which it was offered. Adding the other `t = m − |S|` functions of `T` one by one gives a Program of `m` gates that keeps these sources. No Program is shorter, so it reads every gate except the last, and every input on which `f` depends. The `t` later gates have `2t` operands, and at least `t − 1` of these read another later gate, so they read at most `t + 1` sources of `S`. Among these are all *unread* sources, those that no gate in `S` reads.
+
+**Supports.** The sources of `S` that the later gates read determine `f`. So they *separate* every pair of an Example with `f = 1` and one with `f = 0`: some source among them differs on the two. A set of at most `t + 1` sources that contains all unread ones and separates every pair is a *support* of `S`. A node without a support is a dead end.
+
+**Options.** Let the next gate compute `c` from `a` and `b`. For `S ∪ {c}`, the same argument gives a support of at most `t` sources, `c` among them (unless `c = f` is the last gate). Replacing `c` by `a` and `b` in it gives a support of `S`, because `c` is a function of the two. So it is enough to list the supports of `S` once and to look at the gates over two members of one of them. An option is kept if, for some support, it separates every pair together with the other members (and with `a` or `b` or both as well, as far as the support has fewer than `t + 1` members). An option that is not kept lies in no solution that contains `S`, so it is dropped in the whole subtree.
+
+**Symmetries.** The sum does not change when the low bits of `left` and `right` are swapped, or their high bits. Such a permutation of the inputs maps solutions to solutions. Let `G` be a group of them that preserves the node `S`. Of each orbit of options under `G` only the first listed is a branch; it also excludes the orbits of earlier branches, and its subtree uses the permutations in `G` that fix the option. Nothing is lost: let `T` be a solution that contains `S` but no excluded option and no image of one. Every image of `T` under `G` is a solution that contains `S`, so with an option in `T` its whole orbit is listed. Among the orbits that meet `T`, take the one whose first option `c` is listed first, and a permutation in `G` that maps some member of `T` to `c`. The image of `T` is a solution that contains `S` and `c` but nothing from an earlier orbit, so by induction the branch of `c` finds it or one of its images.
+
+**Quick filter.** Of the 24 · 72 = 1,728 pairs, 256 are tested first. As a solution has to separate all of them, the choice of these pairs only affects the speed. They are chosen on random parts of the tree such that few sets of sources separate them but not the others. The other pairs are tested whenever the quick filter lets an option pass, so the numbers of sets that are kept do not depend on the choice.
+
 ### Cubes
 
 `cubes.py` splits a CNF by the operands and operator of chosen instructions (63 cubes for instruction 0 of `[sum = 3]` with gates, 35 for instruction 0 of `gol` with tables). Every model selects exactly one of them, so the instance is unsatisfiable exactly when all cubes are. This did not reduce the total work, it only made it parallel.
@@ -94,13 +120,38 @@ python3 validate.py ../build/release/sat_synth_cpp
 python3 validate.py ../build/release/sat_synth_cpp --lut3
 ```
 
-`refute.py` exits with 20 if every Length is refuted, 10 if it found a Program (printed in the `--assume` format and checked on the Examples), and 2 if a run ended without a verdict. The header of each file in [`results/`](results/) records how it was made.
+```bash
+g++ -O3 -march=native -std=c++20 exhaust.cpp -o exhaust -pthread      # needs AVX2
+../build/release/sat_synth_cpp --dataset gol2 --dump-dataset > work/gol2.json
+
+# gol needs 13 gates
+python3 exhaust.py work/gol.json --lengths 1-12 --threads 10 --out results/gol-gates.exhaust.tsv
+
+# 9 gates are minimal for [sum = 3], and 8 for gol2
+python3 exhaust.py work/gol.json --fix 6=0 --lengths 1-9 --out results/gol-alive0-gates.exhaust.tsv
+python3 exhaust.py work/gol2.json --lengths 1-8 --out results/gol2-gates.exhaust.tsv
+
+# the exhaustive search against an enumeration without pruning, the CNF encoder and known Programs
+python3 validate_exhaust.py --solver ./z3sat
+```
+
+`refute.py` and `exhaust.py` exit with 20 if every Length is refuted, 10 if it found a Program (printed in the `--assume` format and checked on the Examples), and 2 if a run ended without a verdict. The header of each file in [`results/`](results/) records how it was made.
 
 `--solver` takes any command that follows the SAT competition conventions (CNF path as the last argument, exit status 10 or 20, model in `v` lines), so Kissat or CaDiCaL should work unchanged, but only the two front ends here were tried. `z3sat.cpp` and `cmsat.c` exist because the machine these results come from has `libz3` and `libcryptominisat5` installed without their solver binaries. A solver that writes DRAT proofs, checked with `drat-trim`, would turn the UNSAT answers into certificates; z3's own `sat.drat.file` output is not in a form a standard checker reads.
 
 ## Measurements
 
 All times are solver seconds summed over the runs of one length, on one core each (12-core machine, 10 runs at a time).
+
+**`gol`, gates, exhaustive search** ([`results/gol-gates.exhaust.tsv`](results/gol-gates.exhaust.tsv))
+
+| Length | Verdict | Sets of functions kept | Processor time (s) |
+|---|---|---|---|
+| 1–8 | refuted | 547 in all | 0.0 |
+| 9 | refuted | 12,118 | 0.0 |
+| 10 | refuted | 336,764 | 0.4 |
+| 11 | refuted | 10,671,618 | 13.1 |
+| 12 | refuted | 380,029,772 | 487.4 |
 
 **`gol`, LUT3, z3** ([`results/gol-lut3.z3.tsv`](results/gol-lut3.z3.tsv))
 

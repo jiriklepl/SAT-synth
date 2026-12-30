@@ -59,4 +59,4 @@ The default `gates` strategy uses the hand-written Program of the cellular autom
 
 ## Lower Bounds (`minimality/`)
 
-[`minimality/`](minimality/) holds a separate CNF encoder for the opposite question, whether a program is the smallest one, and the results for `gol`: 6 LUT3 are minimal, and at least 10 gates are needed against the 14 known. See [`minimality/README.md`](minimality/README.md).
+[`minimality/`](minimality/) holds a separate CNF encoder and an exhaustive search for the opposite question, whether a program is the smallest one, and the results for `gol`: 6 LUT3 are minimal, and at least 13 gates are needed against the 14 known. See [`minimality/README.md`](minimality/README.md).
