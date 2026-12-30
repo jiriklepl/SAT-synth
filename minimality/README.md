@@ -77,6 +77,18 @@ The normal form does not depend on the order (padding uses inputs only), so the 
 
 For `gol` and `x = alive`, `f0` is `[sum = 3]` on 48 Examples, so `C(gol) ≥ C([sum = 3]) + 1 = 10`. The lemma cannot give more, because `[sum = 3]` has a Program of 9 gates ([`results/gol-alive0-gates-9.txt`](results/gol-alive0-gates-9.txt)). The known Program for `gol` does not come close to it: in [`results/gol-gates-14.txt`](results/gol-gates-14.txt) only `T10: OR(I6, T5)` reads `alive`, and replacing `T10` by `T5` leaves 13 gates for `[sum = 3]` ([`results/gol-alive0-gates-13.txt`](results/gol-alive0-gates-13.txt)), four more than it needs.
 
+The other inputs give more. These are the least numbers of gates for `gol` with one input fixed, from the exhaustive search:
+
+| Input | fixed to 0 | fixed to 1 |
+|---|---|---|
+| low bit of `left` or `right` | 9 | 11 |
+| high bit of `left` or `right` | 11 | 9 |
+| low bit of `center` | 11 | 9 |
+| high bit of `center` | 11 | 7 |
+| `alive` | 9 | 11 |
+
+So `C(gol) ≥ 11 + 1 = 12` has a short proof: the lemma, and the refutation of 10 gates for `gol` with `center < 2` ([`results/gol-center1-gates.exhaust.tsv`](results/gol-center1-gates.exhaust.tsv)), a search that keeps 1.3 million sets of functions instead of the 10.7 million for a direct refutation of 11 gates. The lemma counts only one gate for the fixed input. The known Program of 14 gates loses 3 when the high bit of `center` is fixed to 0, so a proof along these lines that 14 are minimal would have to find 3 gates for some input in every Program.
+
 The lemma does not hold for `x = 1` (an XOR becomes a NOT, which is a gate), and it has no counterpart for tables.
 
 ### Exhaustive search (gates)

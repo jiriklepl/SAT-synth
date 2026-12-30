@@ -1,0 +1,15 @@
+# dataset=gol.json fix=3=0 gates, exhaust.cpp
+# inputs=6 examples=64
+length	verdict	processor seconds	sets of functions kept, by number of gates
+1	refuted	0.0	-
+2	refuted	0.0	-
+3	refuted	0.0	-
+4	refuted	0.0	-
+5	refuted	0.0	0
+6	refuted	0.0	21 0
+7	refuted	0.0	51 161 0
+8	refuted	0.0	51 529 2255 3 0
+9	refuted	0.1	51 643 9975 42618 97 4 0
+10	refuted	1.2	51 643 14331 240794 1001188 3581 246 0
+11	found	11.0	-
+# program of length 11 found
