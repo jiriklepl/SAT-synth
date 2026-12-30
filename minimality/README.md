@@ -121,7 +121,7 @@ python3 validate.py ../build/release/sat_synth_cpp --lut3
 ```
 
 ```bash
-g++ -O3 -march=native -std=c++20 exhaust.cpp -o exhaust -pthread      # needs AVX2
+./build_exhaust.sh                                    # needs AVX2 and Clang; see below for other compilers
 ../build/release/sat_synth_cpp --dataset gol2 --dump-dataset > work/gol2.json
 
 # gol needs 13 gates
@@ -134,6 +134,18 @@ python3 exhaust.py work/gol2.json --lengths 1-8 --out results/gol2-gates.exhaust
 # the exhaustive search against an enumeration without pruning, the CNF encoder and known Programs
 python3 validate_exhaust.py --solver ./z3sat
 ```
+
+Any C++20 compiler builds a correct `exhaust` (`g++ -O3 -march=native -std=c++20 exhaust.cpp -o exhaust -pthread`), but the speed differs. `build_exhaust.sh` uses what was fastest for the search for 13 gates, Clang 23 with a profile of its own run, and checks the result against the recorded numbers of sets. In processor cycles for the same tasks, all with `-O3 -march=native`:
+
+| Compiler | without a profile | with a profile |
+|---|---|---|
+| GCC 16 | 1.00 | 0.94 |
+| Clang 22 | 0.91 | 0.79 |
+| Clang 23 | 0.84 | 0.74 |
+
+GCC 14, 15 and 17 and Clang 19 were slower than GCC 16, `-O2` was slower than `-O3` with both compilers, and link-time optimization, more inlining and context-sensitive profiles gained nothing. Every build kept the same sets of functions.
+
+The cache does not limit the search. For one set of functions it touches about 11 KB; in a simulated L1 cache of 32 KB, 16 of its 1,500 accesses miss. The processor counts more, about 55 loads that wait for the L2 cache and 2 for the L3 cache or memory, but a variant with 40 % fewer misses took 10 % more cycles, because it computed again what the code now stores.
 
 `refute.py` and `exhaust.py` exit with 20 if every Length is refuted, 10 if it found a Program (printed in the `--assume` format and checked on the Examples), and 2 if a run ended without a verdict. The header of each file in [`results/`](results/) records how it was made.
 

@@ -869,8 +869,9 @@ int main2(int argc, char **argv) {
         std::minstd_rand random(arguments.seed);
         search.claim = [&] {
             close();
-            const bool sampled =
-                arguments.sample >= 1 || std::uniform_real_distribution<>(0, 1)(random) < arguments.sample;
+            const bool sampled =  // the standard fixes the values of this generator, but not those of its distributions
+                arguments.sample >= 1 ||
+                static_cast<double>(random()) < arguments.sample * static_cast<double>(random.max());
             if (++offered != mine) return false;
             mine = next.fetch_add(1);
             if (!sampled || done.count(offered)) return false;
