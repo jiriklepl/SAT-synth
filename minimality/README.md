@@ -133,7 +133,7 @@ python3 validate.py ../build/release/sat_synth_cpp --lut3
 ```
 
 ```bash
-./build_exhaust.sh                                    # needs AVX2 and Clang; see below for other compilers
+./build_exhaust.sh                                    # needs AVX2 and a C++20 compiler, best Clang 22 or newer
 ../build/release/sat_synth_cpp --dataset gol2 --dump-dataset > work/gol2.json
 
 # gol needs 13 gates
@@ -147,7 +147,7 @@ python3 exhaust.py work/gol2.json --lengths 1-8 --out results/gol2-gates.exhaust
 python3 validate_exhaust.py --solver ./z3sat
 ```
 
-Any C++20 compiler builds a correct `exhaust` (`g++ -O3 -march=native -std=c++20 exhaust.cpp -o exhaust -pthread`), but the speed differs. `build_exhaust.sh` uses what was fastest for the search for 13 gates, Clang 23 with a profile of its own run, and checks the result against the recorded numbers of sets. In processor cycles for the same tasks, all with `-O3 -march=native`:
+Any C++20 compiler builds a correct `exhaust` (`g++ -O3 -march=native -std=c++20 exhaust.cpp -o exhaust -pthread`), but the speed differs. `build_exhaust.sh` takes the fastest Clang or GCC that works, or the one that it is given (`./build_exhaust.sh g++`), builds with a profile of its own run if the compiler can do that, and checks the result against the recorded numbers of sets. In processor cycles for the same tasks, all with `-O3 -march=native`:
 
 | Compiler | without a profile | with a profile |
 |---|---|---|
