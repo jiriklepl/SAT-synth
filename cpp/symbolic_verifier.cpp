@@ -23,7 +23,9 @@
 
 namespace {
 
-constexpr unsigned kWidth = 32;  // every integer expression is lowered to a 32-bit signed bit-vector
+// Integer expressions are lowered to signed bit-vectors that are as wide as the integers of the native evaluator. Both
+// then agree on every value, also where arithmetic wraps around; with fewer bits a wrong program could be proven.
+constexpr unsigned kWidth = 64;
 // Quantified variables range over [0, 2^kMaxQuantifiedBits], below the sign bit of a lowered integer.
 constexpr unsigned kMaxQuantifiedBits = 30;
 constexpr std::int64_t kMaxQuantifiedValue = std::int64_t{1} << kMaxQuantifiedBits;
@@ -360,7 +362,7 @@ private:
 
     void emit_value_bits(const z3::expr &value, unsigned width, std::vector<Bit> &out) const {
         for (unsigned bit = 0; bit < width; ++bit) {
-            const unsigned source = std::min(bit, kWidth - 1);  // bits above 31 replicate the sign bit
+            const unsigned source = std::min(bit, kWidth - 1);  // the bits beyond the integer replicate its sign bit
             out.emplace_back(value.extract(source, source) == ctx_.bv_val(1, 1), ctx_.bool_val(true));
         }
     }

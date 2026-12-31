@@ -5,6 +5,7 @@
 #include "symbolic_verifier.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
@@ -377,6 +378,52 @@ TEST_CASE("symbolic lowering matches native evaluation across all scalar and boo
                     .empty());
         }
     }
+}
+
+TEST_CASE("symbolic lowering has the integers of the native evaluator beyond 32 bits") {
+    // With 32 bits, each of these is wrong for some x, and the third one even with 63 bits.
+    for (const char *output : {
+             "bit(x * x > 2147483647 && x < 46345)",
+             "bit(x * 65536 > 0)",
+             "bit((x << 48) < 0)",
+             "bit((x << 20) >> 33)",
+             "bit((x * 100003 * 100003) >> 40)",
+             "bit(-(x * x) < 0 - 2147483648)",
+         }) {
+        INFO(output);
+        const nlohmann::json definition = {
+            {"budget", 1},
+            {"num_inputs", 16},
+            {"num_outputs", 1},
+            {"forall", nlohmann::json::array({nlohmann::json{{"var", "x"}, {"range", {46000, 46600}}}})},
+            {"inputs", {"bits(x, 16)"}},
+            {"outputs", {output}},
+        };
+        const Dataset exact = build_dataset_from_json(definition);
+        REQUIRE(exact.fully_materialized);
+        SymbolicVerifier verifier(exact.quantified);
+        // On a constant output a difference in a few values shows.
+        for (const int constant : {17, kSourceConstantOne}) {
+            const Program program{.instrs = {{kOpXor, 1, 1}}, .outputs = {constant}};
+            const bool correct = verify_program(program, exact.examples, exact.num_inputs, exact.num_outputs).empty();
+            REQUIRE(verifier.find_counterexamples(program).empty() == correct);
+        }
+    }
+}
+
+TEST_CASE("the solver does not accept a program that is only correct in 32 bits") {
+    const nlohmann::json definition = {
+        {"budget", 1},
+        {"num_inputs", 17},
+        {"num_outputs", 1},
+        {"forall", nlohmann::json::array({nlohmann::json{{"var", "x"}, {"range", {0, 100000}}}})},
+        {"inputs", {"bits(x, 17)"}},
+        // 1 for 46341 to 46344, where x * x does not fit into 32 bits
+        {"outputs", {"bit(x * x > 2147483647 && x < 46345)"}},
+    };
+    const Dataset dataset = build_dataset_from_json(definition);
+    REQUIRE_FALSE(dataset.fully_materialized);
+    REQUIRE(solve_dataset(dataset, SolveOptions{}).status == SolveStatus::Unsat);
 }
 
 TEST_CASE("symbolic verifier handles empty quantifier domains") {

@@ -45,7 +45,7 @@ struct BitList {
 };
 
 // Dataset expressions are evaluated in 64-bit two's complement with the rules of bit-vector arithmetic, which
-// `SymbolicVerifier` lowers the same expressions to (with fewer bits): arithmetic wraps around, and a shift by the
+// `SymbolicVerifier` lowers the same expressions to with the same width: arithmetic wraps around, and a shift by the
 // width or more shifts every bit out.
 constexpr std::uint64_t kScalarBits = 64;
 
