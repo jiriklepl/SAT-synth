@@ -133,4 +133,4 @@ _Avoid_: nodes
 One measure of a **Program**, smaller being better. **Programs** are compared on a list of them, in order.
 
 **Canonical form**:
-The one way to write a **Program** that it shares with every **Program** differing only in **Instruction** order, operand order, duplicate **Instructions** or unread **Instructions**.
+The one way to write a **Program** that it shares with every **Program** differing only in **Instruction** order, operand order, duplicate **Instructions**, unread **Instructions**, or an AND or OR of a **Source** with itself.

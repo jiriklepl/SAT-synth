@@ -164,6 +164,18 @@ TEST_CASE("canonicalization merges duplicate reachable instructions") {
     require_canonical(canonical, 2);
 }
 
+TEST_CASE("canonicalization leaves out an AND or OR of a source with itself") {
+    const Program program{
+        {Instruction{kOpXor, 1, 2}, Instruction{kOpAnd, 3, 3}, Instruction{kOpOr, 4, 4}, Instruction{kOpAnd, 5, 1},
+         Instruction{kOpOr, 0, 0}, Instruction{kOpXor, 1, 1}},
+        {6, 4, 7, 8},
+    };
+    const Program canonical = canonicalize_program(program, 2);
+    REQUIRE(canonical.instrs == std::vector<Instruction>{{kOpXor, 1, 1}, {kOpXor, 1, 2}, {kOpAnd, 1, 4}});
+    REQUIRE(canonical.outputs == std::vector<int>{5, 4, kSourceConstantOne, 3});
+    require_canonical(canonical, 2);
+}
+
 TEST_CASE("post-process canonicalizes result without requiring a score improvement") {
     const Program program{
         {Instruction{kOpOr, 2, 1}, Instruction{kOpAnd, 2, 1}, Instruction{kOpXor, 3, 4}},

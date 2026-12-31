@@ -120,7 +120,13 @@ ProgramDag fold_trivial_lookup_tables(const ProgramDag &dag, int num_inputs) {
     return result;
 }
 
-// Repeatedly emits the smallest ready instruction, merging structural duplicates.
+// Whether `instr` is just its operand: an AND or OR of a source with itself. The solver encoding does not have them, but
+// a rewrite can lead to one.
+constexpr bool is_copy(const Instruction &instr) noexcept {
+    return (instr.op == kOpAnd || instr.op == kOpOr) && instr.s1 == instr.s2;
+}
+
+// Repeatedly emits the smallest ready instruction, merging structural duplicates and leaving out copies.
 Program order_dag(const ProgramDag &dag, int num_inputs) {
     std::set<int> remaining = reachable_instructions(dag, num_inputs);
     std::map<int, int> remap;
@@ -150,6 +156,8 @@ Program order_dag(const ProgramDag &dag, int num_inputs) {
         const auto &[key, old_source] = *best;
         if (const auto emitted = emitted_by_key.find(key); emitted != emitted_by_key.end()) {
             remap[old_source] = emitted->second;
+        } else if (is_copy(best_instr)) {
+            remap[old_source] = best_instr.s1;
         } else {
             const int new_source = instruction_source(static_cast<int>(result.instrs.size()), num_inputs);
             remap[old_source] = new_source;

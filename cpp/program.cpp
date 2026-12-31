@@ -554,7 +554,8 @@ void emit_blif_header(std::ostream &out, std::string_view model, int num_inputs,
 bool blif_reads_constant(const Program &program) {
     constexpr auto is_constant = [](int source) { return source == kSourceConstantOne; };
     constexpr auto is_constant_instr = [=](const Instruction &instr) {
-        return instr.op != kOpLut && instr.s1 != instr.s2 && std::ranges::any_of(operands(instr), is_constant);
+        return instr.op != kOpLut && (instr.op != kOpXor || instr.s1 != instr.s2) &&
+               std::ranges::any_of(operands(instr), is_constant);
     };
 
     return std::ranges::any_of(program.outputs, is_constant) ||
@@ -596,11 +597,10 @@ void emit_program_blif(std::ostream &out, const Program &program, int num_inputs
             }
             continue;
         }
-        if (instr.s1 == instr.s2) {
-            if (instr.op != kOpXor) {
-                throw std::runtime_error("Only XOR may use duplicate sources in BLIF output");
-            }
-            out << ".names T" << instr_idx << "\n";
+        if (instr.s1 == instr.s2 && instr.op == kOpXor) {
+            out << ".names T" << instr_idx << "\n";  // never 1
+        } else if (instr.s1 == instr.s2) {
+            out << ".names " << format_source(instr.s1, num_inputs) << " T" << instr_idx << "\n1 1\n";
         } else {
             out << ".names " << format_source(instr.s1, num_inputs) << " " << format_source(instr.s2, num_inputs)
                 << " T" << instr_idx << "\n";

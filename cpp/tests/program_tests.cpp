@@ -84,8 +84,11 @@ TEST_CASE("program BLIF emission matches supported logic gates") {
     REQUIRE(emitted.str().contains(".names T0 T1 T2\n10 1\n01 1\n11 1\n"));
     REQUIRE(emitted.str().contains(".names T2 OUT0\n1 1\n.end\n"));
 
-    const Program duplicate_and{{Instruction{kOpAnd, 1, 1}}, {2}};
-    REQUIRE_THROWS(emit_program_blif(emitted, duplicate_and, 1));
+    // A gate that reads one source twice: a copy for AND and OR, and the constant 0 for XOR.
+    const Program twice{{Instruction{kOpAnd, 1, 1}, Instruction{kOpOr, 2, 2}, Instruction{kOpXor, 3, 3}}, {4}};
+    std::ostringstream copies;
+    emit_program_blif(copies, twice, 1);
+    REQUIRE(copies.str().contains(".names I0 T0\n1 1\n.names T0 T1\n1 1\n.names T2\n.names T2 OUT0\n1 1\n.end\n"));
 }
 
 TEST_CASE("Dataset BLIF export lists the Examples whose Output is true and rejects Don't-cares") {
@@ -207,6 +210,7 @@ TEST_CASE("program BLIF emission drives the constant net when the program reads 
     const std::string inverter = blif("T0: XOR(1, I0)\nOUT0: T0\n", 1);
     REQUIRE(inverter.contains(".outputs OUT0\n.names 1\n1\n.names 1 I0 T0\n10 1\n01 1\n"));
     REQUIRE(blif("T0: AND(I0, I1)\nOUT0: T0\nOUT1: 1\n", 2).contains(".names 1\n1\n"));
+    REQUIRE(blif("T0: AND(1, 1)\nOUT0: T0\n", 1).contains(".names 1\n1\n.names 1 T0\n1 1\n"));
     // Constant false and lookup tables do not name the constant, and neither does a program without it.
     REQUIRE_FALSE(blif("T0: XOR(1, 1)\nOUT0: T0\n", 1).contains(".names 1\n"));
     REQUIRE_FALSE(blif("T0: LUT3(0x55, 1, 1, I0)\nOUT0: T0\n", 1).contains(".names 1\n"));
