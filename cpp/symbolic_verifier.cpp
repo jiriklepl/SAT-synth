@@ -52,7 +52,7 @@ z3::expr balanced_sum(z3::context &ctx, std::vector<z3::expr> terms) {
 class Lowering {
 public:
     Lowering(z3::context &ctx, const QuantifiedSpecification &specification)
-        : ctx_(ctx), static_env_(specification.env) {
+        : ctx_(ctx), static_env_(specification.env), path_(ctx.bool_val(true)) {
         scalars_.resize(specification.env.scalars.size());
         is_static_slot_.assign(specification.env.scalars.size(), false);
         for (std::size_t slot = 0; slot < specification.static_slot_count; ++slot) {
@@ -68,10 +68,9 @@ public:
     }
 
     void bind_let_example(std::size_t slot, const Expr &ast) {
-        if (is_static(ast)) {
-            const std::int64_t val = static_value(ast);
-            static_env_.scalars[slot] = val;
-            scalars_[slot] = bv(val);
+        if (const std::optional<std::int64_t> value = known_value(ast)) {
+            static_env_.scalars[slot] = *value;
+            scalars_[slot] = bv(*value);
             is_static_slot_[slot] = true;
         } else {
             scalars_[slot] = to_int(ast);
@@ -81,6 +80,27 @@ public:
 
     void bind_tuple_cell(std::size_t tuple_slot, const z3::expr &value) {
         tuples_[tuple_slot].push_back(value);
+    }
+
+    // Conditions on the quantified variables, one of which holds wherever the native evaluator throws because an
+    // expression divides by zero or reads outside a tuple, or because an input is null. Like that evaluator, they
+    // leave out what is not evaluated: the branch of a conditional that is not taken, and the right operand of `&&` or
+    // `||` if the left one decides.
+    const std::vector<z3::expr> &failures() const {
+        return failures_;
+    }
+
+    // Notes that the evaluation of what is being lowered fails where `condition` holds.
+    void fail_where(const z3::expr &condition) {
+        const z3::expr failure = condition.simplify();
+        if (!failure.is_false()) failures_.push_back(path_ && failure);
+    }
+
+    // Lowers with `lower` what the native evaluator only evaluates where `condition` holds.
+    template <typename Lower>
+    decltype(auto) lower_where(const z3::expr &condition, const Lower &lower) {
+        const PathScope scope(path_, condition);
+        return lower();
     }
 
     z3::expr bv(std::int64_t value) const {
@@ -117,8 +137,19 @@ public:
         return evaluate_scalar(expr, static_env_);
     }
 
+    // The value of an expression without quantified variables; nullopt if it has some, or if its evaluation fails,
+    // which only matters where the expression is evaluated at all.
+    std::optional<std::int64_t> known_value(const Expr &expr) const {
+        if (!is_static(expr)) return std::nullopt;
+        try {
+            return static_value(expr);
+        } catch (const std::runtime_error &) {
+            return std::nullopt;
+        }
+    }
+
     z3::expr to_int(const Expr &expr) {
-        if (is_static(expr)) return bv(static_value(expr));
+        if (const std::optional<std::int64_t> value = known_value(expr)) return bv(*value);
 
         struct Visitor {
             Lowering *self;
@@ -140,15 +171,13 @@ public:
 
             z3::expr operator()(const Expr::TupleIndex &n) const {
                 const auto &cells = self->tuples_.at(n.tuple_slot);
-                if (cells.empty()) throw std::runtime_error("empty tuple in dataset expression");
-                if (self->is_static(*n.index)) {
-                    const std::int64_t idx = self->static_value(*n.index);
-                    if (idx < 0 || static_cast<std::size_t>(idx) >= cells.size()) {
-                        throw std::runtime_error("Tuple index out of bounds");
-                    }
-                    return cells[static_cast<std::size_t>(idx)];
+                const std::optional<std::int64_t> known = self->known_value(*n.index);
+                if (known.has_value() && *known >= 0 && std::cmp_less(*known, cells.size())) {
+                    return cells[static_cast<std::size_t>(*known)];
                 }
                 const z3::expr idx = self->to_int(*n.index);
+                self->fail_where(idx < self->bv(0) || idx >= self->bv(static_cast<std::int64_t>(cells.size())));
+                if (cells.empty()) return self->bv(0);  // Any value will do, because the evaluation fails.
                 auto select_range = [lowering = self, &cells, idx](this auto &recurse, std::size_t lo,
                                                                    std::size_t hi) -> z3::expr {
                     if (lo + 1 == hi) return cells[lo];
@@ -172,12 +201,8 @@ public:
             }
 
             z3::expr operator()(const Expr::Binary &n) const {
-                if (n.op == BinaryOp::LogicalAnd) {
-                    return self->from_bool(self->to_bool(*n.left) && self->to_bool(*n.right));
-                }
-                if (n.op == BinaryOp::LogicalOr) {
-                    return self->from_bool(self->to_bool(*n.left) || self->to_bool(*n.right));
-                }
+                if (n.op == BinaryOp::LogicalAnd) return self->from_bool(self->conjunction(n));
+                if (n.op == BinaryOp::LogicalOr) return self->from_bool(self->disjunction(n));
                 const z3::expr lhs = self->to_int(*n.left);
                 const z3::expr rhs = self->to_int(*n.right);
                 switch (n.op) {
@@ -188,8 +213,10 @@ public:
                     case BinaryOp::Mul:
                         return lhs * rhs;
                     case BinaryOp::Div:
+                        self->fail_where(rhs == self->bv(0));
                         return z3::to_expr(self->ctx_, Z3_mk_bvsdiv(self->ctx_, lhs, rhs));
                     case BinaryOp::Mod:
+                        self->fail_where(rhs == self->bv(0));
                         return z3::srem(lhs, rhs);
                     case BinaryOp::Shl:
                         return z3::shl(lhs, rhs);
@@ -221,11 +248,14 @@ public:
             }
 
             z3::expr operator()(const Expr::Ternary &n) const {
-                return z3::ite(self->to_bool(*n.cond), self->to_int(*n.then_expr), self->to_int(*n.else_expr));
+                return self->conditional(n, [this](const Expr &branch) { return self->to_int(branch); });
             }
 
-            static z3::expr operator()(const Expr::RequiredBits &) {
-                throw std::runtime_error("required_bits() argument must not depend on quantified variables");
+            z3::expr operator()(const Expr::RequiredBits &n) const {
+                if (!self->is_static(*n.arg)) {
+                    throw std::runtime_error("required_bits() argument must not depend on quantified variables");
+                }
+                return self->to_int(*n.arg);  // It has no value (see `known_value`), and this notes the failure.
             }
 
             z3::expr operator()(const Expr::Popcount &n) const {
@@ -245,7 +275,9 @@ public:
                     if (!self->is_static(*n.start_index)) {
                         throw std::runtime_error("count() start index must not depend on quantified variables");
                     }
-                    first = std::max<std::int64_t>(0, self->static_value(*n.start_index));
+                    const std::optional<std::int64_t> start = self->known_value(*n.start_index);
+                    if (!start.has_value()) static_cast<void>(self->to_int(*n.start_index));  // notes the failure
+                    first = std::max<std::int64_t>(0, start.value_or(0));
                 }
                 const z3::expr target = self->to_int(*n.target);
                 std::vector<z3::expr> terms;
@@ -272,16 +304,16 @@ public:
     }
 
     z3::expr to_bool(const Expr &expr) {
-        if (is_static(expr)) return ctx_.bool_val(static_value(expr) != 0);
+        if (const std::optional<std::int64_t> value = known_value(expr)) return ctx_.bool_val(*value != 0);
         if (const auto *unary = std::get_if<Expr::Unary>(&expr.node); unary != nullptr && unary->op == UnaryOp::LogicalNot) {
             return !to_bool(*unary->operand);
         }
         if (const auto *binary = std::get_if<Expr::Binary>(&expr.node)) {
             switch (binary->op) {
                 case BinaryOp::LogicalAnd:
-                    return to_bool(*binary->left) && to_bool(*binary->right);
+                    return conjunction(*binary);
                 case BinaryOp::LogicalOr:
-                    return to_bool(*binary->left) || to_bool(*binary->right);
+                    return disjunction(*binary);
                 case BinaryOp::Lt:
                     return to_int(*binary->left) < to_int(*binary->right);
                 case BinaryOp::Le:
@@ -299,7 +331,7 @@ public:
             }
         }
         if (const auto *ternary = std::get_if<Expr::Ternary>(&expr.node)) {
-            return z3::ite(to_bool(*ternary->cond), to_bool(*ternary->then_expr), to_bool(*ternary->else_expr));
+            return conditional(*ternary, [this](const Expr &branch) { return to_bool(branch); });
         }
         if (const auto *bit = std::get_if<Expr::Bit>(&expr.node)) {
             return to_bool(*bit->arg);
@@ -321,18 +353,18 @@ public:
                 emit_value_bits(cell, width, out);
             }
         } else if (const auto *ternary = std::get_if<Expr::Ternary>(&expr.node)) {
-            if (is_static(*ternary->cond)) {
-                emit(static_value(*ternary->cond) != 0 ? *ternary->then_expr : *ternary->else_expr, out);
+            if (const std::optional<std::int64_t> known = known_value(*ternary->cond)) {
+                emit(*known != 0 ? *ternary->then_expr : *ternary->else_expr, out);
                 return;
             }
+            const z3::expr cond = to_bool(*ternary->cond);
             std::vector<Bit> then_bits;
             std::vector<Bit> else_bits;
-            emit(*ternary->then_expr, then_bits);
-            emit(*ternary->else_expr, else_bits);
+            lower_where(cond, [&] { emit(*ternary->then_expr, then_bits); });
+            lower_where(!cond, [&] { emit(*ternary->else_expr, else_bits); });
             if (then_bits.size() != else_bits.size()) {
                 throw std::runtime_error("ternary branches of a bit emitter must produce the same number of bits");
             }
-            const z3::expr cond = to_bool(*ternary->cond);
             for (std::size_t idx = 0; idx < then_bits.size(); ++idx) {
                 out.emplace_back(z3::ite(cond, then_bits[idx].first, else_bits[idx].first),
                                  z3::ite(cond, then_bits[idx].second, else_bits[idx].second));
@@ -343,11 +375,60 @@ public:
     }
 
 private:
+    // Adds `condition` to the path condition `path` for as long as it lives.
+    class [[nodiscard, maybe_unused]] PathScope {
+    public:
+        PathScope(z3::expr &path, const z3::expr &condition) : path_(path), outer_(path) {
+            path_ = outer_ && condition;
+        }
+        ~PathScope() { path_ = outer_; }
+
+        PathScope(const PathScope &) = delete;
+        PathScope(PathScope &&) = delete;
+
+        PathScope &operator=(const PathScope &) = delete;
+        PathScope &operator=(PathScope &&) = delete;
+
+    private:
+        z3::expr &path_;
+        z3::expr outer_;
+    };
+
     z3::context &ctx_;
     EvalEnv static_env_;
     std::vector<std::optional<z3::expr>> scalars_;
     std::vector<bool> is_static_slot_;
     std::vector<std::vector<z3::expr>> tuples_;
+    z3::expr path_;  // holds where the expression that is being lowered is evaluated
+    std::vector<z3::expr> failures_;
+
+    z3::expr conjunction(const Expr::Binary &n) {
+        if (const std::optional<std::int64_t> known = known_value(*n.left)) {
+            return *known != 0 ? to_bool(*n.right) : ctx_.bool_val(false);
+        }
+        const z3::expr left = to_bool(*n.left);
+        return left && lower_where(left, [&] { return to_bool(*n.right); });
+    }
+
+    z3::expr disjunction(const Expr::Binary &n) {
+        if (const std::optional<std::int64_t> known = known_value(*n.left)) {
+            return *known != 0 ? ctx_.bool_val(true) : to_bool(*n.right);
+        }
+        const z3::expr left = to_bool(*n.left);
+        return left || lower_where(!left, [&] { return to_bool(*n.right); });
+    }
+
+    // `lower` turns a branch into an expression.
+    template <typename Lower>
+    z3::expr conditional(const Expr::Ternary &n, const Lower &lower) {
+        if (const std::optional<std::int64_t> known = known_value(*n.cond)) {
+            return lower(*known != 0 ? *n.then_expr : *n.else_expr);
+        }
+        const z3::expr cond = to_bool(*n.cond);
+        const z3::expr then_value = lower_where(cond, [&] { return lower(*n.then_expr); });
+        const z3::expr else_value = lower_where(!cond, [&] { return lower(*n.else_expr); });
+        return z3::ite(cond, then_value, else_value);
+    }
 
     z3::expr from_bool(const z3::expr &cond) const {
         return z3::ite(cond, bv(1), bv(0));
@@ -373,19 +454,6 @@ unsigned bits_for_max(std::int64_t max_value) {
         1U, static_cast<unsigned>(std::bit_width(static_cast<std::uint64_t>(std::max<std::int64_t>(0, max_value)))));
 }
 
-struct [[maybe_unused, nodiscard]] SolverScope {
-    z3::solver &solver;
-
-    explicit SolverScope(z3::solver &s) : solver(s) { solver.push(); }
-    ~SolverScope() { solver.pop(); }
-
-    SolverScope(const SolverScope &) = delete;
-    SolverScope(SolverScope &&) = delete;
-
-    SolverScope &operator=(const SolverScope &) = delete;
-    SolverScope &operator=(SolverScope &&) = delete;
-};
-
 // The value of a lookup table as a multiplexer tree over its rows, one level per operand; the last operand is folded
 // into the leaves. `row` holds the values of the operands before `slot`.
 z3::expr lut_mux(z3::context &ctx, int table, std::span<const z3::expr, kLutOperands> selects, int slot = 0,
@@ -405,7 +473,7 @@ z3::expr lut_mux(z3::context &ctx, int table, std::span<const z3::expr, kLutOper
 }  // namespace
 
 SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification> specification)
-    : specification_(std::move(specification)), solver_(make_solver(ctx_)) {
+    : specification_(std::move(specification)), where_(ctx_.bool_val(true)) {
     if (!specification_) throw std::invalid_argument("SymbolicVerifier requires a quantified specification");
     Lowering lowering(ctx_, *specification_);
 
@@ -416,13 +484,13 @@ SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification
                 "quantifier domain is outside the supported symbolic range [0, 2^{}]", kMaxQuantifiedBits));
         }
         if (end <= start) {
-            domain_constraints_.push_back(ctx_.bool_val(false));
+            ranges_.push_back(ctx_.bool_val(false));
             return ctx_.bv_const(name.c_str(), 1);
         }
         const unsigned width = bits_for_max(end - 1);
         const z3::expr raw = ctx_.bv_const(name.c_str(), width);
-        if (start > 0) domain_constraints_.push_back(z3::uge(raw, ctx_.bv_val(start, width)));
-        if (end < (std::int64_t{1} << width)) domain_constraints_.push_back(z3::ult(raw, ctx_.bv_val(end, width)));
+        if (start > 0) ranges_.push_back(z3::uge(raw, ctx_.bv_val(start, width)));
+        if (end < (std::int64_t{1} << width)) ranges_.push_back(z3::ult(raw, ctx_.bv_val(end, width)));
         return raw;
     };
     const auto scalar_name = [](std::size_t slot) { return std::format("q_s{}", slot); };
@@ -438,7 +506,7 @@ SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification
                     bindings_.push_back({VarBinding::Kind::Scalar, q.slot, 0, raw});
                 } else if constexpr (std::is_same_v<T, Quantifier::Values>) {
                     if (q.values.empty()) {
-                        domain_constraints_.push_back(ctx_.bool_val(false));
+                        ranges_.push_back(ctx_.bool_val(false));
                     }
                     std::int64_t max_value = 0;
                     for (const std::int64_t value : q.values) {
@@ -452,7 +520,7 @@ SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification
                     z3::expr any = ctx_.bool_val(false);
                     for (const std::int64_t value : q.values)
                         any = any || (raw == ctx_.bv_val(value, width));
-                    domain_constraints_.push_back(any);
+                    ranges_.push_back(any);
                     lowering.bind_scalar(q.slot, widen(raw));
                     bindings_.push_back({VarBinding::Kind::Scalar, q.slot, 0, raw});
                 } else {
@@ -470,14 +538,15 @@ SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification
     for (const auto &[slot, ast] : specification_->example_lets) {
         lowering.bind_let_example(slot, *ast);
     }
-    if (specification_->where) domain_constraints_.push_back(lowering.to_bool(*specification_->where));
+    if (specification_->where) where_ = lowering.to_bool(*specification_->where);
 
     std::vector<Bit> input_bits;
-    for (const auto &ast : specification_->inputs)
-        lowering.emit(*ast, input_bits);
     std::vector<Bit> output_bits;
-    for (const auto &ast : specification_->outputs)
-        lowering.emit(*ast, output_bits);
+    lowering.lower_where(where_, [&] {
+        for (const auto &ast : specification_->inputs) lowering.emit(*ast, input_bits);
+        for (const auto &ast : specification_->outputs) lowering.emit(*ast, output_bits);
+        for (const auto &[value, care] : input_bits) lowering.fail_where(!care);  // An input cannot be null.
+    });
     if (static_cast<int>(input_bits.size()) != specification_->num_inputs ||
         static_cast<int>(output_bits.size()) != specification_->num_outputs) {
         throw std::runtime_error("Example length does not match declared input/output sizes");
@@ -487,16 +556,61 @@ SymbolicVerifier::SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification
         output_values_.push_back(value);
         output_cares_.push_back(care);
     }
+    failures_ = lowering.failures();
+}
 
-    for (const z3::expr &constraint : domain_constraints_) {
-        solver_.add(constraint);
+SymbolicVerifier::Answer SymbolicVerifier::find_assignment(const z3::expr &condition, std::optional<int> timeout_ms,
+                                                           ProfileData *profile) {
+    if (timeout_ms.has_value() && *timeout_ms <= 0) return {};
+    // Every query has a solver of its own: once Z3 has given up on a check, the next one of the same solver may return
+    // a model that does not satisfy the constraints.
+    z3::solver solver = make_solver(ctx_);
+    for (const z3::expr &range : ranges_) solver.add(range);
+    solver.add(condition);
+    if (timeout_ms.has_value()) solver.set("timeout", static_cast<unsigned>(*timeout_ms));
+    if (profile != nullptr) ++profile->symbolic_verifier_checks;
+
+    Answer answer{.result = solver.check(), .assignment = std::nullopt};
+    if (answer.result != z3::sat) return answer;
+    const z3::model model = solver.get_model();
+    EvalEnv &env = answer.assignment.emplace(specification_->env);
+    for (const VarBinding &binding : bindings_) {
+        const auto value = static_cast<std::int64_t>(model.eval(binding.raw, true).get_numeral_uint64());
+        if (binding.kind == VarBinding::Kind::Scalar) {
+            env.scalars[binding.slot] = value;
+        } else {
+            env.tuples[binding.slot][binding.cell] = value;
+        }
     }
+    return answer;
+}
+
+bool SymbolicVerifier::prove_defined(std::optional<int> timeout_ms, ProfileData *profile) {
+    if (failures_.empty()) return true;
+    const ScopedTimer timer(profile == nullptr ? nullptr : &profile->symbolic_verifier_seconds);
+    z3::expr_vector any(ctx_);
+    for (const z3::expr &failure : failures_) any.push_back(failure);
+    Answer answer = find_assignment(z3::mk_or(any), timeout_ms, profile);
+    if (answer.result == z3::unknown) return false;
+    if (answer.assignment.has_value()) {
+        static_cast<void>(specification_->example_at(*answer.assignment));  // throws, and says what is wrong
+        throw std::logic_error("the native evaluator accepts what its symbolic counterpart rejects");
+    }
+    failures_.clear();  // None of them can occur.
+    return true;
 }
 
 std::vector<Example> SymbolicVerifier::find_counterexamples(const Program &program, std::size_t max_counterexamples,
                                                             std::optional<int> timeout_ms, ProfileData *profile,
-                                                            bool *timed_out) {
-    if (timed_out != nullptr) *timed_out = false;
+                                                            bool *gave_up) {
+    if (gave_up != nullptr) *gave_up = false;
+    const auto give_up = [&]() -> std::vector<Example> {
+        if (gave_up == nullptr) throw std::runtime_error("symbolic verification returned unknown");
+        *gave_up = true;
+        return {};
+    };
+    if (!prove_defined(timeout_ms, profile)) return give_up();
+
     const ScopedTimer timer(profile == nullptr ? nullptr : &profile->symbolic_verifier_seconds);
     const int num_inputs = specification_->num_inputs;
     const int num_outputs = specification_->num_outputs;
@@ -545,105 +659,73 @@ std::vector<Example> SymbolicVerifier::find_counterexamples(const Program &progr
     }
 
     std::vector<Example> counterexamples;
-    {
-        const SolverScope scope(solver_);
-        if (timeout_ms.has_value()) {
-            if (*timeout_ms <= 0) {
-                if (timed_out != nullptr) *timed_out = true;
-                return counterexamples;
+    Answer answer = find_assignment(where_ && miter, timeout_ms, profile);
+    if (answer.result == z3::unknown) return give_up();
+    if (!answer.assignment.has_value()) return counterexamples;
+
+    EvalEnv &env = *answer.assignment;
+    std::optional<Example> primary = specification_->example_at(env);
+    if (!primary.has_value()) {
+        throw std::runtime_error("symbolic counterexample violates the dataset's where clause");
+    }
+    if (verify_program(program, std::span<const Example>(&*primary, 1), num_inputs, num_outputs).empty()) {
+        throw std::runtime_error("symbolic counterexample is not reproducible by the native evaluator");
+    }
+
+    std::set<boost::dynamic_bitset<>> seen_inputs;
+    seen_inputs.insert(primary->inputs);
+    counterexamples.push_back(std::move(*primary));
+
+    const std::size_t target_count = std::max<std::size_t>(max_counterexamples, 1);
+    if (counterexamples.size() < target_count) {
+        auto try_neighbor = [&](EvalEnv &candidate_env) {
+            if (counterexamples.size() >= target_count) return;
+            std::optional<Example> neighbor = specification_->example_at(candidate_env);
+            if (!neighbor.has_value()) return;
+            if (seen_inputs.contains(neighbor->inputs)) return;
+            if (!verify_program(program, std::span<const Example>(&*neighbor, 1), num_inputs, num_outputs).empty()) {
+                seen_inputs.insert(neighbor->inputs);
+                counterexamples.push_back(std::move(*neighbor));
             }
-            solver_.set("timeout", static_cast<unsigned>(*timeout_ms));
-        } else {
-            solver_.set("timeout", 0U);
-        }
-        solver_.add(miter);
+        };
 
-        const z3::check_result result = solver_.check();
-        if (profile != nullptr) ++profile->symbolic_verifier_checks;
-        if (result == z3::unsat) return counterexamples;
-        if (result != z3::sat) {
-            if (timeout_ms.has_value() && timed_out != nullptr) {
-                *timed_out = true;
-                return counterexamples;
-            }
-            throw std::runtime_error("symbolic verification returned unknown");
-        }
-
-        const z3::model model = solver_.get_model();
-        EvalEnv env = specification_->env;
-        for (const VarBinding &binding : bindings_) {
-            const z3::expr value = model.eval(binding.raw, true);
-            const std::uint64_t concrete = value.get_numeral_uint64();
-            if (binding.kind == VarBinding::Kind::Scalar) {
-                env.scalars[binding.slot] = static_cast<std::int64_t>(concrete);
-            } else {
-                env.tuples[binding.slot][binding.cell] = static_cast<std::int64_t>(concrete);
-            }
-        }
-
-        std::optional<Example> primary = specification_->example_at(env);
-        if (!primary.has_value()) {
-            throw std::runtime_error("symbolic counterexample violates the dataset's where clause");
-        }
-        if (verify_program(program, std::span<const Example>(&*primary, 1), num_inputs, num_outputs).empty()) {
-            throw std::runtime_error("symbolic counterexample is not reproducible by the native evaluator");
-        }
-
-        std::set<boost::dynamic_bitset<>> seen_inputs;
-        seen_inputs.insert(primary->inputs);
-        counterexamples.push_back(std::move(*primary));
-
-        const std::size_t target_count = std::max<std::size_t>(max_counterexamples, 1);
-        if (counterexamples.size() < target_count) {
-            auto try_neighbor = [&](EvalEnv &candidate_env) {
-                if (counterexamples.size() >= target_count) return;
-                std::optional<Example> neighbor = specification_->example_at(candidate_env);
-                if (!neighbor.has_value()) return;
-                if (seen_inputs.contains(neighbor->inputs)) return;
-                if (!verify_program(program, std::span<const Example>(&*neighbor, 1), num_inputs, num_outputs).empty()) {
-                    seen_inputs.insert(neighbor->inputs);
-                    counterexamples.push_back(std::move(*neighbor));
-                }
-            };
-
-            for (const Quantifier &quantifier : specification_->quantifiers) {
-                if (counterexamples.size() >= target_count) break;
-                std::visit(
-                    [&](const auto &q) {
-                        using T = std::decay_t<decltype(q)>;
-                        if constexpr (std::is_same_v<T, Quantifier::Range>) {
-                            const std::int64_t orig = env.scalars[q.slot];
-                            for (const std::int64_t cand : {orig - 1, orig + 1, orig ^ 1, q.start, q.end - 1}) {
-                                if (cand >= q.start && cand < q.end && cand != orig) {
-                                    env.scalars[q.slot] = cand;
-                                    try_neighbor(env);
-                                }
-                            }
-                            env.scalars[q.slot] = orig;
-                        } else if constexpr (std::is_same_v<T, Quantifier::Values>) {
-                            const std::int64_t orig = env.scalars[q.slot];
-                            for (const std::int64_t cand : q.values) {
-                                if (cand != orig) {
-                                    env.scalars[q.slot] = cand;
-                                    try_neighbor(env);
-                                }
-                            }
-                            env.scalars[q.slot] = orig;
-                        } else {
-                            for (std::size_t cell = 0; cell < q.size && counterexamples.size() < target_count; ++cell) {
-                                const std::int64_t orig = env.tuples[q.tuple_slot][cell];
-                                for (const std::int64_t cand : {orig - 1, orig + 1, q.start, q.end - 1}) {
-                                    if (cand >= q.start && cand < q.end && cand != orig) {
-                                        env.tuples[q.tuple_slot][cell] = cand;
-                                        try_neighbor(env);
-                                    }
-                                }
-                                env.tuples[q.tuple_slot][cell] = orig;
+        for (const Quantifier &quantifier : specification_->quantifiers) {
+            if (counterexamples.size() >= target_count) break;
+            std::visit(
+                [&](const auto &q) {
+                    using T = std::decay_t<decltype(q)>;
+                    if constexpr (std::is_same_v<T, Quantifier::Range>) {
+                        const std::int64_t orig = env.scalars[q.slot];
+                        for (const std::int64_t cand : {orig - 1, orig + 1, orig ^ 1, q.start, q.end - 1}) {
+                            if (cand >= q.start && cand < q.end && cand != orig) {
+                                env.scalars[q.slot] = cand;
+                                try_neighbor(env);
                             }
                         }
-                    },
-                    quantifier.domain);
-            }
+                        env.scalars[q.slot] = orig;
+                    } else if constexpr (std::is_same_v<T, Quantifier::Values>) {
+                        const std::int64_t orig = env.scalars[q.slot];
+                        for (const std::int64_t cand : q.values) {
+                            if (cand != orig) {
+                                env.scalars[q.slot] = cand;
+                                try_neighbor(env);
+                            }
+                        }
+                        env.scalars[q.slot] = orig;
+                    } else {
+                        for (std::size_t cell = 0; cell < q.size && counterexamples.size() < target_count; ++cell) {
+                            const std::int64_t orig = env.tuples[q.tuple_slot][cell];
+                            for (const std::int64_t cand : {orig - 1, orig + 1, q.start, q.end - 1}) {
+                                if (cand >= q.start && cand < q.end && cand != orig) {
+                                    env.tuples[q.tuple_slot][cell] = cand;
+                                    try_neighbor(env);
+                                }
+                            }
+                            env.tuples[q.tuple_slot][cell] = orig;
+                        }
+                    }
+                },
+                quantifier.domain);
         }
     }
 
@@ -685,10 +767,10 @@ bool VerificationOracle::verify_candidate(const Program &candidate, const std::s
     if (!canonical_key.empty() && verified_keys_.contains(canonical_key)) {
         return true;
     }
-    bool timed_out = false;
+    bool gave_up = false;
     const std::vector<Example> counterexamples =
-        verifier_->find_counterexamples(candidate, max_counterexamples, timeout_ms, profile_, &timed_out);
-    if (timed_out) {
+        verifier_->find_counterexamples(candidate, max_counterexamples, timeout_ms, profile_, &gave_up);
+    if (gave_up) {
         return false;
     }
     if (counterexamples.empty()) {

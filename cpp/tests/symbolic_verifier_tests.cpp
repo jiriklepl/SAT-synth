@@ -11,6 +11,8 @@
 #include <cstddef>
 
 #include <chrono>
+#include <format>
+#include <memory>
 #include <random>
 #include <span>
 #include <string>
@@ -424,6 +426,193 @@ TEST_CASE("the solver does not accept a program that is only correct in 32 bits"
     const Dataset dataset = build_dataset_from_json(definition);
     REQUIRE_FALSE(dataset.fully_materialized);
     REQUIRE(solve_dataset(dataset, SolveOptions{}).status == SolveStatus::Unsat);
+}
+
+TEST_CASE("symbolic verifier reports what fails when the examples are enumerated, and only that") {
+    struct Case {
+        const char *output;
+        const char *where;
+        const char *let;
+        const char *error;  // nullptr: every example can be evaluated
+    };
+    // `x ^ 5` is 0 for x = 5 only.
+    for (const Case &test : {
+             Case{"bit(100 / (x ^ 5) > 1)", "true", "0", "Division by zero in dataset expression"},
+             Case{"bit(100 % (x ^ 5) > 1)", "true", "0", "Modulo by zero in dataset expression"},
+             Case{"bit(cells[x] > 0)", "true", "0", "Tuple index out of bounds"},
+             Case{"bit(cells[1 - x] > 0)", "x < 3", "0", "Tuple index out of bounds"},
+             Case{"bit(x == 5 && 1 / 0 == 0)", "true", "0", "Division by zero in dataset expression"},
+             Case{"bit(x == 7 ? cells[2] : 0)", "true", "0", "Tuple index out of bounds"},
+             Case{"x == 5 ? bit(1 % 0) : bit(1)", "true", "0", "Modulo by zero in dataset expression"},
+             Case{"bit(y)", "x != 5", "100 / (x ^ 5)", "Division by zero in dataset expression"},
+             Case{"bit(1)", "100 / (x ^ 5) > 0", "0", "Division by zero in dataset expression"},
+             Case{"bit(x < 5 || required_bits(1 % 0) > 0)", "true", "0", "Modulo by zero in dataset expression"},
+             Case{"bit(x < 5 || count(cells, 1, 1 / 0) > 0)", "true", "0", "Division by zero in dataset expression"},
+             Case{"bit(1 == 1 && x < 5 || cells[2] > 0)", "true", "0", "Tuple index out of bounds"},
+             // The same operations, where they are not evaluated:
+             Case{"bit(100 / (x ^ 5) > 1)", "x != 5", "0", nullptr},
+             Case{"bit(x != 5 && 100 / (x ^ 5) > 1)", "true", "0", nullptr},
+             Case{"bit(x == 5 || 100 % (x ^ 5) > 1)", "true", "0", nullptr},
+             Case{"bit(x == 5 ? 0 : 100 / (x ^ 5))", "true", "0", nullptr},
+             Case{"x < 2 ? bit(cells[x]) : null", "true", "0", nullptr},
+             Case{"x == 5 ? null : bit(100 / (x ^ 5) > 1)", "true", "0", nullptr},
+             Case{"bit(x < 2 && cells[x] == 1)", "true", "0", nullptr},
+             Case{"bit(x == 8 && 1 / 0 == 0)", "true", "0", nullptr},
+             Case{"bit(x < 8 || required_bits(1 % 0) > 0)", "true", "0", nullptr},
+             Case{"bit(x < 8 || count(cells, 1, 1 / 0) > 0)", "true", "0", nullptr},
+             Case{"false ? bit(1 / 0) : bit(x)", "true", "0", nullptr},
+             // The verifier cannot lower `required_bits(x)`, so it must not try.
+             Case{"bit(1 == 1 || required_bits(x) > 1)", "true", "0", nullptr},
+             Case{"bit(1 == 0 && required_bits(x) > 1)", "true", "0", nullptr},
+             // Here the right operand decides, and the output is always 1.
+             Case{"bit(1 == 0 || x < 8)", "true", "0", nullptr},
+             Case{"bit(!(1 == 1 && x > 8))", "true", "0", nullptr},
+             Case{"bit(y)", "true", "x == 5 ? 0 : 100 / (x ^ 5)", nullptr},
+         }) {
+        INFO(test.output << " where " << test.where << " let y = " << test.let);
+        const nlohmann::json definition = {
+            {"budget", 1},
+            {"num_inputs", 5},
+            {"num_outputs", 1},
+            {"forall", nlohmann::json::array({
+                           nlohmann::json{{"var", "x"}, {"range", {0, 8}}},
+                           nlohmann::json{{"var", "cells"}, {"tuple", {{"size", 2}, {"range", {0, 2}}}}},
+                       })},
+            {"let_example", {{"y", test.let}}},
+            {"where", test.where},
+            {"inputs", {"bits(x, 3)", "state_bits(cells, 1)"}},
+            {"outputs", {test.output}},
+        };
+        // The basis has one example, for x = 0, so that the failure for another x is left to the verifier.
+        DatasetLoadOptions symbolic;
+        symbolic.max_materialized_examples = 0;
+        symbolic.basis_size = 1;
+        if (test.error == nullptr) {
+            const Dataset exact = build_dataset_from_json(definition);
+            SymbolicVerifier verifier(exact.quantified);
+            for (const int source : {kSourceConstantOne, 1}) {
+                const Program program{.instrs = {}, .outputs = {source}};
+                const bool correct =
+                    verify_program(program, exact.examples, exact.num_inputs, exact.num_outputs).empty();
+                REQUIRE(verifier.find_counterexamples(program).empty() == correct);
+            }
+        } else {
+            REQUIRE_THROWS_WITH(build_dataset_from_json(definition), test.error);
+            const auto symbolic_error = [&] {
+                const Dataset dataset = build_dataset_from_json(definition, symbolic);
+                SymbolicVerifier(dataset.quantified).prove_defined();
+            };
+            REQUIRE_THROWS_WITH(symbolic_error(), test.error);
+        }
+    }
+}
+
+TEST_CASE("symbolic verifier loads long tables of conditionals quickly") {
+    // Every entry has two constant indices and a constant divisor, below a path condition that grows with the table.
+    nlohmann::json tables;
+    for (int table = 0; table < 12; ++table) {
+        std::string text = "0";
+        for (int entry = 0; entry < 500; ++entry) {
+            text = std::format("cells[0] == {} && cells[1] == {} ? (cells[0] + {}) / 2 : {}", entry / 40, entry % 40,
+                               (entry + table) % 7, text);
+        }
+        tables[std::format("y{}", table)] = text;
+    }
+    const nlohmann::json definition = {
+        {"budget", 1},
+        {"num_inputs", 12},
+        {"num_outputs", 1},
+        {"forall", nlohmann::json::array(
+                       {nlohmann::json{{"var", "cells"}, {"tuple", {{"size", 2}, {"range", {0, 40}}}}}})},
+        {"let_example", tables},
+        {"inputs", {"state_bits(cells, 6)"}},
+        {"outputs", {"bit(y0 == 3)"}},
+    };
+    const Dataset dataset = build_dataset_from_json(definition, force_symbolic());
+    const auto start = std::chrono::steady_clock::now();
+    SymbolicVerifier verifier(dataset.quantified);
+    REQUIRE(verifier.prove_defined());
+    // It takes a tenth of a second, and most of a minute if every entry walks through the path condition.
+    REQUIRE(std::chrono::steady_clock::now() - start < std::chrono::seconds(20));
+}
+
+TEST_CASE("symbolic verifier is right after a query that ran out of time") {
+    const Dataset dataset = build_dataset_from_json(default_dataset_selector("maze"), force_symbolic());
+    const Dataset examples = build_dataset_from_json(default_dataset_selector("maze"));
+    SymbolicVerifier verifier(dataset.quantified);
+    std::mt19937 rng(11);
+    for (int round = 0; round < 60; ++round) {
+        const Program program = random_program(rng, dataset.num_inputs, dataset.num_outputs, 40);
+        bool gave_up = false;
+        static_cast<void>(verifier.find_counterexamples(program, 1, 1 + round % 4, nullptr, &gave_up));
+        const bool correct =
+            verify_program(program, examples.examples, dataset.num_inputs, dataset.num_outputs).empty();
+        REQUIRE(verifier.find_counterexamples(program).empty() == correct);
+    }
+}
+
+TEST_CASE("symbolic verifier reports an input that is null for some assignment") {
+    nlohmann::json definition = {
+        {"budget", 1},
+        {"num_inputs", 4},
+        {"num_outputs", 1},
+        {"forall", nlohmann::json::array({nlohmann::json{{"var", "x"}, {"range", {0, 8}}}})},
+        {"inputs", {"bits(x, 3)", "x == 5 ? null : bit(x)"}},
+        {"outputs", {"bit(x & 1)"}},
+    };
+    DatasetLoadOptions symbolic;
+    symbolic.max_materialized_examples = 0;
+    symbolic.basis_size = 1;
+    const auto make_verifier = [&] {
+        return std::make_unique<SymbolicVerifier>(build_dataset_from_json(definition, symbolic).quantified);
+    };
+    const Program program{.instrs = {}, .outputs = {1}};  // correct wherever there is an Example
+    REQUIRE_THROWS_WITH(build_dataset_from_json(definition), "input values cannot be null");
+    REQUIRE_THROWS_WITH(make_verifier()->prove_defined(), "input values cannot be null");
+    REQUIRE_THROWS_WITH(make_verifier()->find_counterexamples(program), "input values cannot be null");
+    definition["where"] = "x != 5";
+    REQUIRE(make_verifier()->prove_defined());
+    REQUIRE(make_verifier()->find_counterexamples(program).empty());
+}
+
+TEST_CASE("the solver reports an example that cannot be evaluated even if a few others rule out every program") {
+    const nlohmann::json definition = {
+        {"budget", 0},
+        {"num_inputs", 20},
+        {"num_outputs", 2},
+        {"forall", nlohmann::json::array({nlohmann::json{{"var", "x"}, {"range", {0, 1048576}}}})},
+        {"inputs", {"bits(x, 20)"}},
+        // The first output is the complement of an input, which takes an instruction.
+        {"outputs", {"bit(x % 2 == 0)", "bit(1 / (x ^ 777777) > 0)"}},
+    };
+    const Dataset dataset = build_dataset_from_json(definition);
+    REQUIRE_FALSE(dataset.fully_materialized);
+    REQUIRE_THROWS_WITH(solve_dataset(dataset, SolveOptions{}), "Division by zero in dataset expression");
+}
+
+TEST_CASE("the proof that every example can be evaluated has a time limit") {
+    const nlohmann::json definition = {
+        {"budget", 1},
+        {"num_inputs", 1},
+        {"num_outputs", 1},
+        {"forall", nlohmann::json::array({
+                       nlohmann::json{{"var", "x"}, {"range", {2, 1000000000}}},
+                       nlohmann::json{{"var", "y"}, {"range", {2, 1000000000}}},
+                   })},
+        // The divisor is never 0, because 2^59 - 55 is a prime, but a solver does not find that out soon.
+        {"inputs", {"bit(1 / (x * y - 576460752303423433) > 0)"}},
+        {"outputs", {"bit(0)"}},
+    };
+    const Dataset dataset = build_dataset_from_json(definition);
+    REQUIRE_FALSE(dataset.fully_materialized);
+    SymbolicVerifier verifier(dataset.quantified);
+    REQUIRE_FALSE(verifier.prove_defined(0));
+    REQUIRE_FALSE(verifier.prove_defined(100));
+    const Program program{.instrs = {}, .outputs = {1}};
+    bool timed_out = false;
+    REQUIRE(verifier.find_counterexamples(program, 1, 100, nullptr, &timed_out).empty());
+    REQUIRE(timed_out);
+    REQUIRE_THROWS_WITH(verifier.find_counterexamples(program, 1, 100), "symbolic verification returned unknown");
 }
 
 TEST_CASE("symbolic verifier handles empty quantifier domains") {

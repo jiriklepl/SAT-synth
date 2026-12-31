@@ -267,6 +267,13 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
         verifier = std::make_unique<SymbolicVerifier>(dataset.quantified);
     }
     const auto start = Clock::now();
+    if (verifier != nullptr) {
+        // First of all, so that a mistake in the dataset is reported whatever the outcome would be.
+        log(options.logger, log_level::kProgress, "Proving that every example can be evaluated");
+        if (!verifier->prove_defined(std::nullopt, options.profile)) {
+            return {.status = SolveStatus::Unknown, .program = std::nullopt, .elapsed_seconds = elapsed_seconds(start)};
+        }
+    }
     std::optional<Program> program;
     std::vector<Example> learned;  // counterexamples discovered symbolically (not part of dataset.examples)
     z3::check_result z3_result = z3::unknown;

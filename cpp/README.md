@@ -114,7 +114,7 @@ Any other top-level key is an error. A Dataset JSON that selects a built-in Data
   - Comparisons: `==`, `!=`, `<`, `<=`, `>`, `>=`
   - Arithmetic: `+`, `-`, `*`, `/` (truncating integer division), `%` (modulo)
 
-  Integers have 64 bits in two's complement. Arithmetic wraps around, `>>` keeps the sign, and a shift by 64 or more (or by a negative count) shifts every bit out. Dividing by zero is an error.
+  Integers have 64 bits in two's complement. Arithmetic wraps around, `>>` keeps the sign, and a shift by 64 or more (or by a negative count) shifts every bit out. Dividing by zero is an error, and so are an index outside a tuple and a `null` input, but only where the expression is evaluated: `&&`, `||` and `?:` skip what they do not need, and `inputs` and `outputs` are evaluated only where `where` holds. For a Dataset that is not Materialized, the solver looks for such an error before anything else.
 - **Built-in Functions**:
   - `required_bits(n)`: Minimum bit width needed to represent states `0 .. n - 1` (`max(1, bit_width(n - 1))`).
   - `popcount(x)`: 64-bit population count of `x`.
@@ -124,6 +124,8 @@ Any other top-level key is an error. A Dataset JSON that selects a built-in Data
   - `state_bits(tuple_var, width)`: For each element `s` in `tuple_var`, emit `bits(s, width)`.
 
 When the total domain size exceeds `--max-materialized-examples` (default `65536` for solving), `sat_synth_cpp` avoids unrolling all examples into RAM and automatically switches to symbolic QF_BV CEGIS (`SymbolicVerifier`).
+
+A Dataset that is not Materialized has a few limits, and exceeding them is an error: quantified values lie between 0 and 2^30; `required_bits`, a width, and the start index of `count` do not depend on quantified variables; and both branches of a conditional that emits bits emit the same number of them.
 
 ## Layout
 
@@ -296,7 +298,7 @@ build/release/sat_synth_cpp --dataset gol --budget 28 --assume gol.assume --post
 
 This turns the 28 gates of Life over neighbor counts into 6 lookup tables in a quarter of a minute; the search among gates ends with 14 gates, which fit into 7 to 9 tables. The benchmark Programs of 24 to 73 gates take up to a minute and a half. `--post-process-resynthesis-max-instructions 3` is twenty times faster and ends one table above in about half of the cases (with 7 for Life). The result depends on the path of the search more than it does for gates, so several seeds with `--post-process-score program-length,random` pay off: on those Programs, the best of four such runs is another table shorter in five cases of eleven, though each of them runs several times longer.
 
-Synthesis from scratch is slow beyond a handful of lookup tables (five minutes for a Life of seven), so post-processing a Reference program is the way to larger programs.
+Synthesis from scratch is slow beyond a handful of lookup tables (for a Life of seven, between 7 and more than 25 minutes, depending on the seed), so post-processing a Reference program is the way to larger programs.
 
 ## Generate C++ Rules
 

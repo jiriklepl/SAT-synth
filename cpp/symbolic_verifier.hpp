@@ -27,11 +27,17 @@ class SymbolicVerifier {
 public:
     explicit SymbolicVerifier(std::shared_ptr<const QuantifiedSpecification> specification);
 
+    // Proves that every Example can be evaluated. Throws std::runtime_error with the message of the native evaluator if
+    // some assignment makes an expression divide by zero or read outside a tuple, or an input null; returns false if Z3
+    // gives up.
+    bool prove_defined(std::optional<int> timeout_ms = std::nullopt, ProfileData *profile = nullptr);
+
     // Returns up to `max_counterexamples` distinct Examples on which `program` is wrong; empty means proven.
-    // Throws std::runtime_error if Z3 gives up (unless `timeout_ms` was set and `timed_out != nullptr`).
+    // If Z3 gives up, because of the limit or of Ctrl-C, this sets `*gave_up`; without `gave_up` it throws
+    // std::runtime_error. Starts with `prove_defined` if that has not succeeded yet.
     std::vector<Example> find_counterexamples(const Program &program, std::size_t max_counterexamples = 1,
                                               std::optional<int> timeout_ms = std::nullopt,
-                                              ProfileData *profile = nullptr, bool *timed_out = nullptr);
+                                              ProfileData *profile = nullptr, bool *gave_up = nullptr);
 
 private:
     struct VarBinding {
@@ -41,11 +47,23 @@ private:
         z3::expr raw;  // narrow bit-vector variable actually seen by the solver
     };
 
+    // An assignment of the quantified variables, if the result is z3::sat.
+    struct Answer {
+        z3::check_result result = z3::unknown;
+        std::optional<EvalEnv> assignment;
+    };
+
+    // Looks for an assignment for which `condition` holds. The result is z3::unknown also if there is no time.
+    Answer find_assignment(const z3::expr &condition, std::optional<int> timeout_ms, ProfileData *profile);
+
     std::shared_ptr<const QuantifiedSpecification> specification_;
     z3::context ctx_;
-    z3::solver solver_;
     std::vector<VarBinding> bindings_;
-    std::vector<z3::expr> domain_constraints_;
+    std::vector<z3::expr> ranges_;  // constrain the quantified variables to their domains
+    z3::expr where_;
+    // One of these holds wherever the evaluation of an Example fails, whether or not `where_` holds there. Empty once
+    // `prove_defined` has succeeded.
+    std::vector<z3::expr> failures_;
     std::vector<z3::expr> input_values_;
     std::vector<z3::expr> output_values_;
     std::vector<z3::expr> output_cares_;
