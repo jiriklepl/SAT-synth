@@ -224,11 +224,15 @@ build/release/sat_synth_cpp --dataset maze --budget 62 --assume maze.assume --po
 
 ### Search
 
-Each round derives single-step rewrites (*candidates*) of the programs in the beam, scores them, and moves to the best `--post-process-beam-width` of them (default 1), also when none of them beats the best program found so far. No rewrite makes a program longer, so with the default score such a round is a sideways step onto different programs of the same length, and these steps are what leads out of local optima. The result is the best program seen. A score phase ends when
+Each round derives single-step rewrites (*candidates*) of the programs in the beam, scores them, and moves to the best `--post-process-beam-width` of them (default 1), also when none of them beats the best program found so far. No rewrite makes a program longer, so with the default score such a round is a sideways step onto different programs of the same length, and these steps are what leads out of local optima. When every candidate of a round has been visited before, the search is stuck and goes back to the best candidates that it passed over in earlier rounds. The result is the best program seen. A score phase ends when
 
-- every neighbor has been visited,
-- `--post-process-plateau-rounds` consecutive rounds brought no improvement of the score metrics (default 32, `0` for no limit), or
-- `--post-process-beam-rounds` rounds have run (default `0`, no limit).
+- `--post-process-plateau-rounds` consecutive rounds brought no improvement of the score metrics, whether they went back or not (default 32). With `0` there is no limit, but the search does not go back either and ends where it gets stuck, because otherwise it would practically never end,
+- `--post-process-beam-rounds` rounds have run (default `0`, no limit), or
+- there is nothing left to go back to, which happens only with very small programs.
+
+The search goes back because its path depends on choices that look equally good at first. The Reference program of `gol` is an example: in the fifth round, 30 different groups of four gates can replace the same five gates. Without going back, 9 of them lead to 14 gates and 21 to 15. With it, all of 41 runs ended with 14 gates; they differed in the order of the inputs and rows of the windows, which changes the answers of the solver.
+
+A larger limit helps only some programs: with 500 instead of 32 rounds, `critters` ends with 12 instead of 15 gates and `traffic` with 15 instead of 17, but the others that were tried stay the same and take several times as long.
 
 `--post-process-beam-candidates` caps the candidates kept per generator and beam state, and `--generator-timeout` caps the time each generator spends per beam state.
 
@@ -317,7 +321,7 @@ To shorten a Reference program into lookup tables, start from its gates:
 build/release/sat_synth_cpp --dataset gol --budget 28 --assume gol.assume --post-process --lut3
 ```
 
-This turns the 28 gates of Life over neighbor counts into 7 lookup tables in a few seconds; the search among gates ends with 15 gates, or 14 with most seeds, which fit into 7 to 9 tables. The Reference programs of the other built-in cellular automata, except `cyclic` with its 1,397 gates, take up to a quarter of a minute. The result depends on the path of the search more than it does for gates. So `--post-process-resynthesis-max-instructions 3`, which takes two seconds at most, ends as often below the default as above it, and it pays off to keep the best of several seeds with `--post-process-score program-length,random`: ten such runs with windows of 3 end with 6 tables for Life, which is the minimum, with 14 instead of 18 for `maze` and with 7 instead of 10 for `critters`.
+This turns the 28 gates of Life over neighbor counts into 7 lookup tables in about 20 seconds; the search among gates ends with 14 gates, which fit into 7 to 9 tables. The Reference programs of the other built-in cellular automata, except `cyclic` with its 1,397 gates, take up to one and a half minutes, nearly all of it for windows of four tables. The result depends on the path of the search more than it does for gates. So `--post-process-resynthesis-max-instructions 3`, which takes two seconds at most, ends as often below the default as above it, and it pays off to keep the best of several seeds with `--post-process-score program-length,random`: ten such runs with windows of 3 end with 6 tables for Life, which is the minimum, with 14 instead of 18 for `maze` and with 7 instead of 10 for `critters`.
 
 Synthesis from scratch is slow beyond a handful of lookup tables (for a Life of seven, between 7 and more than 25 minutes, depending on the seed), so post-processing a Reference program is the way to larger programs.
 

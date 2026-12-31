@@ -63,7 +63,8 @@ struct PostProcessOptions {
     bool enabled = false;
     std::size_t beam_width = kDefaultBeamWidth;
     std::size_t beam_rounds = 0;  // rounds per score phase; 0 means unlimited
-    // Consecutive rounds without improvement before a phase stops; 0 means unlimited.
+    // Consecutive rounds without improvement before a phase stops. 0 means unlimited, but then a phase also stops when
+    // the beam has no unvisited neighbors, instead of going back to the candidates that it passed over.
     std::size_t plateau_rounds = kDefaultPlateauRounds;
     std::size_t beam_candidates = 0;  // candidates kept per generator and beam state; 0 means unlimited
     std::vector<PostProcessScorePhase> score_phases = default_post_process_score_phases();

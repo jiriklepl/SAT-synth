@@ -119,7 +119,7 @@ cxxopts::Options make_options() {
         ("post-process", "Shorten the solved program by local search")
         ("post-process-beam-width", "Maximum post-processing beam width", count(defaults.post_process_beam_width))
         ("post-process-beam-rounds", "Maximum post-processing rounds per score phase; 0 means unlimited", count(defaults.post_process_beam_rounds))
-        ("post-process-plateau-rounds", "Consecutive rounds without improvement before a score phase stops; 0 means unlimited", count(defaults.post_process_plateau_rounds))
+        ("post-process-plateau-rounds", "Consecutive rounds without improvement before a score phase stops; 0 means unlimited, but then the search ends where it gets stuck instead of going back", count(defaults.post_process_plateau_rounds))
         ("post-process-beam-candidates", "Maximum candidates per generator and beam state; 0 means unlimited", count(defaults.post_process_beam_candidates))
         ("post-process-score", "Comma-separated post-processing score metrics; use ; for phases and -metric for descending", cxxopts::value<std::string>()->default_value(default_score))
         ("post-process-replace-patience", "Replacement candidates per instruction; 0 means unlimited", count(defaults.post_process_replace_patience))

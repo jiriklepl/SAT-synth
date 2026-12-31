@@ -943,3 +943,57 @@ TEST_CASE("post-process plateau rounds bound consecutive sideways steps") {
     REQUIRE(sideways_steps(0, 2) == 2);
     REQUIRE(sideways_steps(100, 0) == exhaustive);
 }
+
+TEST_CASE("post-process goes back to programs that it passed over when it is stuck") {
+    // NOR as XOR(AND(I0, I1), OR(AND(I0, I1), XOR(1, XOR(I0, I1)))). The best neighbors lead to programs of three gates
+    // without unvisited neighbors. The way to XOR(1, OR(I0, I1)) starts at a neighbor that the search passed over.
+    const std::vector<Example> examples = {
+        make_example("00", "1"),
+        make_example("01", "0"),
+        make_example("10", "0"),
+        make_example("11", "0"),
+    };
+    const Program program{
+        {Instruction{kOpAnd, 1, 2}, Instruction{kOpXor, 1, 2}, Instruction{kOpXor, 0, 4}, Instruction{kOpOr, 3, 5},
+         Instruction{kOpXor, 3, 6}},
+        {7},
+    };
+    const auto length = [&](std::size_t plateau_rounds) {
+        PostProcessOptions options = enabled_options();
+        options.plateau_rounds = plateau_rounds;
+        options.replace_patience = 0;
+        options.resynthesis_max_instructions = 0;
+        const Program result = post_process_program(program, examples, 2, 1, options);
+        require_equivalent(result, examples, 2, 1);
+        return result.instrs.size();
+    };
+    REQUIRE(length(kDefaultPlateauRounds) == 2);
+    // The rounds that go back count as rounds without improvement. Three such rounds are enough because the best
+    // programs come first.
+    REQUIRE(length(2) == 3);
+    REQUIRE(length(3) == 2);
+    // Without a limit on these rounds there is no going back.
+    REQUIRE(length(0) == 3);
+}
+
+TEST_CASE("post-process still finds a program to go back to after a thousand rounds") {
+    // This search gets stuck in round 1,173. By then it has visited the best thousand of the programs that it passed
+    // over, so these must not take the place of the others.
+    const std::vector<Example> examples = {
+        make_example("000", "0"),
+        make_example("110", "1"),
+        make_example("111", "1"),
+    };
+    const Program program{
+        {Instruction{kOpXor, 1, 2}, Instruction{kOpOr, 1, 2}, Instruction{kOpOr, 1, 5}, Instruction{kOpXor, 4, 6}},
+        {7},
+    };
+    PostProcessOptions options = enabled_options();
+    options.plateau_rounds = 100'000;
+    options.beam_rounds = 1'300;
+    options.replace_patience = 0;
+    options.resynthesis_max_instructions = 0;
+    ProfileData profile;
+    require_equivalent(post_process_program(program, examples, 3, 1, options, &profile), examples, 3, 1);
+    REQUIRE(profile.post_processing_candidates_verified == options.beam_rounds);
+}
