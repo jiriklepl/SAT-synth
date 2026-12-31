@@ -102,7 +102,7 @@ A Dataset JSON file either lists explicit `examples` or gives a Quantified speci
 - **`where`** *(expression string, optional)*: Boolean domain filter predicate. Only assignments where `where` evaluates to non-zero are included.
 - **`inputs`** / **`outputs`** *(array of expression strings)*: Bit-emitting expressions defining the Inputs and the expected Outputs of each Example (`null` denotes a Don't-care).
 
-Any other top-level key is an error. A Dataset JSON that selects a built-in Dataset by `type` holds only `type`, `budget` and the sections that the `path`s of its `params` start with, such as `excitable` for the Dataset above. A file of explicit Examples holds `num_inputs`, `num_outputs`, `budget` and `examples`.
+The names in `params`, `let`, `forall` and `let_example` are all different, and the domains in `forall` use only `params` and `let`. Any other top-level key is an error. A Dataset JSON that selects a built-in Dataset by `type` holds only `type`, `budget` and the sections that the `path`s of its `params` start with, such as `excitable` for the Dataset above. A file of explicit Examples holds `num_inputs`, `num_outputs`, `budget` and `examples`.
 
 ### Supported Expressions & Built-in Functions
 
@@ -125,7 +125,7 @@ Any other top-level key is an error. A Dataset JSON that selects a built-in Data
 
 When the total domain size exceeds `--max-materialized-examples` (default `65536` for solving), `sat_synth_cpp` avoids unrolling all examples into RAM and automatically switches to symbolic QF_BV CEGIS (`SymbolicVerifier`). See [Solver options](#solver-options) for Datasets that are unrolled.
 
-A Dataset that is not Materialized has a few limits, and exceeding them is an error: quantified values lie between 0 and 2^30; `required_bits`, a width, and the start index of `count` do not depend on quantified variables; and both branches of a conditional that emits bits emit the same number of them.
+A Dataset that is not Materialized has a few limits, and exceeding them is an error: quantified values lie between 0 and 2^30; `required_bits`, a width, and the start index of `count` do not depend on quantified variables; and both branches of a conditional that emits bits emit the same number of them. The solver starts from sampled assignments, so `where` must hold for some of those.
 
 ## Layout
 

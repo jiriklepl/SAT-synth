@@ -8,6 +8,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 void require_throws_message(const nlohmann::json &dataset_json, const std::string &message) {
@@ -352,6 +353,66 @@ TEST_CASE("expression parser and dataset compiler reject invalid expressions and
         s["where"] = "0";
         require_throws_message(s, "Dataset contains no examples");
     }
+}
+
+TEST_CASE("a Quantified specification defines every variable once") {
+    const nlohmann::json scalar = {{"var", "x"}, {"range", {0, 4}}};
+    const nlohmann::json tuple = {{"var", "x"}, {"tuple", {{"size", 2}, {"range", {0, 2}}}}};
+    const auto definition = [](nlohmann::json forall) -> nlohmann::json {
+        return {{"budget", 1}, {"num_inputs", 1}, {"num_outputs", 1}, {"forall", std::move(forall)},
+                {"inputs", {"bit(1)"}}, {"outputs", {"bit(1)"}}};
+    };
+    REQUIRE_NOTHROW(build_dataset_from_json(definition({scalar})));
+    REQUIRE_NOTHROW(build_dataset_from_json(definition({tuple})));
+
+    const std::string twice = "Variable is defined twice in the dataset: x";
+    require_throws_message(definition({scalar, scalar}), twice);
+    require_throws_message(definition({tuple, tuple}), twice);
+    require_throws_message(definition({scalar, tuple}), twice);
+    for (const char *section : {"let", "let_example"}) {
+        nlohmann::json shadowed = definition({scalar});
+        shadowed[section] = {{"x", "1"}};
+        require_throws_message(shadowed, twice);
+    }
+    nlohmann::json parameter = definition({tuple});
+    parameter["params"] = {{"x", {{"path", "a.x"}, {"default", 1}}}};
+    require_throws_message(parameter, twice);
+    parameter["forall"] = nlohmann::json::array();
+    REQUIRE_NOTHROW(build_dataset_from_json(parameter));
+    parameter["let"] = {{"x", "1"}};
+    require_throws_message(parameter, twice);
+}
+
+TEST_CASE("the domain of a quantified variable does not depend on another one") {
+    // `a` has no single value where the domains are set up, in whichever order they come.
+    const nlohmann::json a = {{"var", "a"}, {"range", {0, 4}}};
+    const nlohmann::json range = {{"var", "b"}, {"range", {0, "a + 1"}}};
+    const nlohmann::json values = {{"var", "b"}, {"values", {0, "a"}}};
+    const nlohmann::json size = {{"var", "b"}, {"tuple", {{"size", "a"}, {"range", {0, 2}}}}};
+    for (const nlohmann::json &b : {range, values, size}) {
+        for (const nlohmann::json &forall : {nlohmann::json::array({a, b}), nlohmann::json::array({b, a})}) {
+            require_throws_message({{"budget", 1}, {"num_inputs", 2}, {"num_outputs", 1}, {"forall", forall},
+                                    {"inputs", {"bits(a, 2)"}}, {"outputs", {"bit(1)"}}},
+                                   "Unknown variable in static dataset expression: a");
+        }
+    }
+}
+
+TEST_CASE("sampling that finds no example is not taken for a dataset without examples") {
+    const nlohmann::json definition = {
+        {"budget", 1},
+        {"num_inputs", 20},
+        {"num_outputs", 1},
+        {"forall", nlohmann::json::array({nlohmann::json{{"var", "x"}, {"range", {0, 1048576}}}})},
+        {"where", "x == 777777"},
+        {"inputs", {"bits(x, 20)"}},
+        {"outputs", {"bit(1)"}},
+    };
+    require_throws_message(definition, "`where` holds for none of the sampled assignments; "
+                                       "--max-materialized-examples 1048576 tries them all");
+    DatasetLoadOptions all;
+    all.max_materialized_examples = 1048576;
+    REQUIRE(build_dataset_from_json(definition, all).examples.size() == 1);
 }
 
 TEST_CASE("dataset expressions use wrapping 64-bit arithmetic with total shifts") {

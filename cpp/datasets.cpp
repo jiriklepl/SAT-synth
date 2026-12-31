@@ -642,9 +642,18 @@ std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const 
         throw std::runtime_error(std::format("Tuple variable '{}' is not available in static context", name));
     };
 
+    // Every name has one definition. A second one would take over the slot of the first, or be ignored.
+    const auto require_new_name = [&](const std::string &name) {
+        if (env.scalar_slots.contains(name) || env.tuple_slots.contains(name)) {
+            throw std::runtime_error(std::format("Variable is defined twice in the dataset: {}", name));
+        }
+    };
+    for (const auto &[name, _] : raw_static_lets) require_new_name(name);
+
+    std::set<std::string> quantified;  // They have no value yet where a static expression is evaluated.
     std::set<std::string> compiling_static;
     const auto resolve_static_var = [&](this const auto &self, const std::string &name) -> std::size_t {
-        if (auto it = env.scalar_slots.find(name); it != env.scalar_slots.end()) {
+        if (auto it = env.scalar_slots.find(name); it != env.scalar_slots.end() && !quantified.contains(name)) {
             return it->second;
         }
         if (auto it = raw_static_lets.find(name); it != raw_static_lets.end()) {
@@ -700,6 +709,7 @@ std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const 
     if (definition.contains("forall")) {
         for (const auto &q_json : definition.at("forall")) {
             const std::string var_name = q_json.at("var").get<std::string>();
+            require_new_name(var_name);
             if (q_json.contains("range")) {
                 const auto &range = q_json.at("range");
                 const std::int64_t start = eval_static_expr(range.at(0));
@@ -737,10 +747,12 @@ std::shared_ptr<QuantifiedSpecification> compile_quantified_specification(const 
                 throw std::runtime_error(
                     std::format("Unsupported quantifier specification for variable: {}", var_name));
             }
+            quantified.insert(var_name);
         }
     }
 
     const std::unordered_map<std::string, std::string> raw_example_lets = read_lets(definition, "let_example");
+    for (const auto &[name, _] : raw_example_lets) require_new_name(name);
 
     std::set<std::string> compiling_example_lets;
 
@@ -1063,7 +1075,10 @@ Dataset build_dataset_from_json(const nlohmann::json &selector, const DatasetLoa
     }
 
     if (dataset.examples.empty()) {
-        throw std::runtime_error("Dataset contains no examples");
+        if (dataset.fully_materialized) throw std::runtime_error("Dataset contains no examples");
+        throw std::runtime_error(std::format(
+            "`where` holds for none of the sampled assignments; --max-materialized-examples {} tries them all",
+            compiled->domain_size));
     }
     return dataset;
 }
