@@ -352,5 +352,5 @@ TEST_CASE("usage text calls the count that --budget overrides the instruction bu
 
 TEST_CASE("usage text counts the instructions of a resynthesis window") {
     REQUIRE(collapsed_usage().contains("--post-process-resynthesis-max-instructions arg Most instructions in a "
-                                       "resynthesis window (default: 5, or 4 with --lut3)"));
+                                       "resynthesis window (default: 5, or 3 with --lut3)"));
 }

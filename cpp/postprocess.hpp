@@ -55,9 +55,9 @@ constexpr std::size_t kDefaultResynthesisPatience = 1;
 // The smallest window that can lose an instruction.
 constexpr std::size_t kMinResynthesisMaxInstructions = 2;
 constexpr std::size_t kDefaultResynthesisMaxInstructions = 5;
-// A window of lookup tables has more inputs and many more implementations than a window of as many gates, and
-// deciding it costs about as much as deciding a window of gates with one instruction more.
-constexpr std::size_t kDefaultLutResynthesisMaxInstructions = 4;
+// A window of lookup tables has more inputs and many more implementations than a window of as many gates. Windows of up
+// to four tables take about thirty times as long as windows of up to three and do not lead to shorter programs overall.
+constexpr std::size_t kDefaultLutResynthesisMaxInstructions = 3;
 
 struct PostProcessOptions {
     bool enabled = false;

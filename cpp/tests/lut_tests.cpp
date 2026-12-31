@@ -672,7 +672,7 @@ TEST_CASE("the command line keeps lookup tables behind --lut3") {
     REQUIRE_FALSE(parse({"--dataset", "adder"}).lut3);
     REQUIRE(parse({"--dataset", "adder"}).post_process_resynthesis_max_instructions == 5);
     REQUIRE(parse({"--dataset", "adder", "--lut3"}).lut3);
-    REQUIRE(parse({"--dataset", "adder", "--lut3"}).post_process_resynthesis_max_instructions == 4);
+    REQUIRE(parse({"--dataset", "adder", "--lut3"}).post_process_resynthesis_max_instructions == 3);
     REQUIRE(parse({"--dataset", "adder", "--lut3", "--post-process-resynthesis-max-instructions", "6"})
                 .post_process_resynthesis_max_instructions == 6);
 

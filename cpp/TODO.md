@@ -20,9 +20,9 @@
       it does for gates (the same Program ends between 12 and 14 tables). The portfolio driver above is the
       first remedy; a `resynthesis` that prefers the windows whose replacement frees the most instructions is
       another.
-- [ ] Lookup tables: windows of four tables take most of the run time. Try deciding the smaller program
-      lengths first, and compare the solver encodings on a fixed set of windows: on whole runs their differences
-      drown in the differences of the search paths.
+- [ ] Lookup tables: windows of four tables take about thirty times as long as windows of three, so the default is
+      three. Try deciding the smaller program lengths first, and compare the solver encodings on a fixed set of
+      windows: on whole runs their differences drown in the differences of the search paths.
 - [ ] Lookup tables: `replacement` shuffles all sets of up to three sources and keeps the first
       `--post-process-replace-patience` that fit. Try the sets that free an operand of the instruction first.
 - [ ] Associative sharing generator (re-associate chains of one operator to share sub-terms). Low priority:
