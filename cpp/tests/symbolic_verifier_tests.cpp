@@ -449,6 +449,7 @@ TEST_CASE("symbolic verifier reports what fails when the examples are enumerated
              Case{"bit(cells[1 - x] > 0)", "x < 3", "0", "Tuple index out of bounds"},
              Case{"bit(x == 5 && 1 / 0 == 0)", "true", "0", "Division by zero in dataset expression"},
              Case{"bit(x == 7 ? cells[2] : 0)", "true", "0", "Tuple index out of bounds"},
+             Case{"bit(x == 7 ? cells[0 - 1] : 0)", "true", "0", "Tuple index out of bounds"},
              Case{"x == 5 ? bit(1 % 0) : bit(1)", "true", "0", "Modulo by zero in dataset expression"},
              Case{"bit(y)", "x != 5", "100 / (x ^ 5)", "Division by zero in dataset expression"},
              Case{"bit(1)", "100 / (x ^ 5) > 0", "0", "Division by zero in dataset expression"},
@@ -463,6 +464,7 @@ TEST_CASE("symbolic verifier reports what fails when the examples are enumerated
              Case{"x < 2 ? bit(cells[x]) : null", "true", "0", nullptr},
              Case{"x == 5 ? null : bit(100 / (x ^ 5) > 1)", "true", "0", nullptr},
              Case{"bit(x < 2 && cells[x] == 1)", "true", "0", nullptr},
+             Case{"bit(x == 8 && cells[0 - 1] == 0)", "true", "0", nullptr},
              Case{"bit(x == 8 && 1 / 0 == 0)", "true", "0", nullptr},
              Case{"bit(x < 8 || required_bits(1 % 0) > 0)", "true", "0", nullptr},
              Case{"bit(x < 8 || count(cells, 1, 1 / 0) > 0)", "true", "0", nullptr},
@@ -510,6 +512,30 @@ TEST_CASE("symbolic verifier reports what fails when the examples are enumerated
             };
             REQUIRE_THROWS_WITH(symbolic_error(), test.error);
         }
+    }
+}
+
+TEST_CASE("symbolic lowering handles an empty tuple and bits beyond the 64th") {
+    const nlohmann::json definition = {
+        {"budget", 1},
+        {"num_inputs", 3},
+        {"num_outputs", 71},
+        {"forall", nlohmann::json::array({
+                       nlohmann::json{{"var", "x"}, {"range", {1, 8}}},
+                       nlohmann::json{{"var", "none"}, {"tuple", {{"size", 0}, {"range", {0, 2}}}}},
+                   })},
+        {"inputs", {"bits(x, 3)", "state_bits(none, 1)"}},
+        // All 1: the index is never evaluated, and the other bits are those of -1.
+        {"outputs", {"bit(x > 8 ? none[x] : 1)", "bits((0 - x) >> 63, 70)"}},
+    };
+    SymbolicVerifier verifier(build_dataset_from_json(definition, force_symbolic()).quantified);
+    const Program ones{.instrs = {{kOpXor, 1, 1}}, .outputs = std::vector<int>(71, kSourceConstantOne)};
+    REQUIRE(verify_program(ones, build_dataset_from_json(definition).examples, 3, 71).empty());
+    REQUIRE(verifier.find_counterexamples(ones).empty());
+    for (const std::size_t output : {0, 1, 64, 65, 70}) {
+        Program wrong = ones;
+        wrong.outputs[output] = 4;  // T0, which is 0
+        REQUIRE_FALSE(verifier.find_counterexamples(wrong).empty());
     }
 }
 

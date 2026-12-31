@@ -1,4 +1,5 @@
 #include "datasets.hpp"
+#include "logging.hpp"
 #include "solver.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -7,12 +8,52 @@
 #include <cstddef>
 
 #include <algorithm>
+#include <chrono>
+#include <ostream>
+#include <streambuf>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
 namespace {
+
+// The assumptions that spell out all of `program`.
+Assumptions assume_all(const Program &program) {
+    Assumptions assumptions;
+    for (std::size_t idx = 0; idx < program.instrs.size(); ++idx) {
+        assumptions.instructions.push_back({static_cast<int>(idx), program.instrs[idx]});
+    }
+    for (std::size_t idx = 0; idx < program.outputs.size(); ++idx) {
+        assumptions.outputs.push_back({static_cast<int>(idx), program.outputs[idx]});
+    }
+    return assumptions;
+}
+
+// The buffer of a log that waits when it gets a message that contains `text`.
+class PauseAt : public std::streambuf {
+public:
+    PauseAt(std::string text, std::chrono::milliseconds pause) : text_(std::move(text)), pause_(pause) {}
+
+    int count() const {
+        return count_;
+    }
+
+protected:
+    std::streamsize xsputn(const char *message, std::streamsize size) override {
+        if (std::string_view(message, static_cast<std::size_t>(size)).contains(text_)) {
+            ++count_;
+            std::this_thread::sleep_for(pause_);
+        }
+        return size;
+    }
+
+private:
+    std::string text_;
+    std::chrono::milliseconds pause_;
+    int count_ = 0;
+};
 
 Dataset xor_dataset(int instruction_budget) {
     Dataset dataset;
@@ -382,6 +423,29 @@ TEST_CASE("solver gets many examples as counterexamples unless told otherwise") 
     REQUIRE(encoded(cegis) < kMaxExamplesAtOnce);
 }
 
+TEST_CASE("post-processing and the final proof do not count towards the time limit") {
+    DatasetLoadOptions symbolic;
+    symbolic.max_materialized_examples = 0;
+    const Dataset adder = build_dataset_from_json(default_dataset_selector("adder"), symbolic);
+    const SolveResult solved = solve_dataset(adder, SolveOptions{});
+    REQUIRE(solved.status == SolveStatus::Sat);
+
+    // The limit is long enough for the check of the assumed program, and over when post-processing has finished.
+    PauseAt pause("Post-processing finished", std::chrono::milliseconds(1100));
+    std::ostream stream(&pause);
+    const Logger logger(log_level::kProgress, stream);
+    SolveOptions options;
+    options.timeout_seconds = 1.0;
+    options.assumptions = assume_all(*solved.program);
+    options.logger = &logger;
+    options.postprocess.enabled = true;
+    options.postprocess.logger = &logger;
+    Dataset same_length = adder;
+    same_length.instruction_budget = static_cast<int>(solved.program->instrs.size());
+    REQUIRE(solve_dataset(same_length, options).status == SolveStatus::Sat);
+    REQUIRE(pause.count() == 1);
+}
+
 TEST_CASE("solver stops undecided at its time limit") {
     // `gol2` needs 8 gates (see minimality/README.md), so no lucky guess finds a program within the limit, and the
     // proof that there is none takes much longer.
@@ -439,12 +503,7 @@ TEST_CASE("solver stops undecided at its time limit") {
     const SolveResult solved = solve_dataset(adder, SolveOptions{});
     REQUIRE(solved.status == SolveStatus::Sat);
     SolveOptions check;
-    for (std::size_t idx = 0; idx < solved.program->instrs.size(); ++idx) {
-        check.assumptions.instructions.push_back({static_cast<int>(idx), solved.program->instrs[idx]});
-    }
-    for (std::size_t idx = 0; idx < solved.program->outputs.size(); ++idx) {
-        check.assumptions.outputs.push_back({static_cast<int>(idx), solved.program->outputs[idx]});
-    }
+    check.assumptions = assume_all(*solved.program);
     Dataset same_length = adder;
     same_length.instruction_budget = static_cast<int>(solved.program->instrs.size());
     REQUIRE(solve_dataset(same_length, check).status == SolveStatus::Sat);
