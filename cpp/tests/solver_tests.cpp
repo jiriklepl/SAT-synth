@@ -84,7 +84,12 @@ TEST_CASE("solver supports alternate encoding flags") {
 }
 
 TEST_CASE("solver encodes batches wider than one mask word") {
-    const SolveResult result = solve_dataset(wide_identity_dataset(), SolveOptions{});
+    ProfileData profile;
+    SolveOptions options;
+    options.do_all = true;
+    options.profile = &profile;
+    const SolveResult result = solve_dataset(wide_identity_dataset(), options);
+    REQUIRE(profile.packed_examples == 130);
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(result.program.has_value());
     REQUIRE(result.program->outputs == std::vector<int>{1});
@@ -287,6 +292,44 @@ TEST_CASE("solver finds a program with assumed instructions that are out of orde
     // Here it can, and T1 is left unread.
     options.assumptions.outputs = {{0, 3}};
     REQUIRE(solve_dataset(xor_dataset(2), options).status == SolveStatus::Sat);
+}
+
+TEST_CASE("solver gets many examples as counterexamples unless told otherwise") {
+    Dataset dataset;
+    dataset.num_inputs = 8;
+    dataset.num_outputs = 1;
+    dataset.instruction_budget = 2;
+    for (unsigned row = 0; row < 256; ++row) {
+        Example example;
+        for (unsigned input = 0; input < 8; ++input) example.push_input(((row >> input) & 1U) != 0);
+        example.push_output(((row & 1U) ^ ((row >> 3) & 1U) ^ ((row >> 7) & 1U)) != 0);
+        dataset.examples.push_back(std::move(example));
+    }
+    const auto encoded = [&](const SolveOptions &base) {
+        ProfileData profile;
+        SolveOptions options = base;
+        options.profile = &profile;
+        const SolveResult result = solve_dataset(dataset, options);
+        REQUIRE(result.status == SolveStatus::Sat);
+        REQUIRE(verify_program(*result.program, dataset.examples, 8, 1).empty());
+        return profile.packed_examples;
+    };
+    SolveOptions do_all;
+    do_all.do_all = true;
+    SolveOptions batches;
+    batches.batch_size = 100;
+    SolveOptions no_cegis;
+    no_cegis.cegis = false;
+    SolveOptions cegis;
+    cegis.cegis = true;
+    REQUIRE(encoded(SolveOptions{}) < 256);
+    REQUIRE(encoded(do_all) == 256);
+    REQUIRE(encoded(batches) == 256);
+    REQUIRE(encoded(no_cegis) == 256);
+
+    dataset.examples.resize(kMaxExamplesAtOnce);
+    REQUIRE(encoded(SolveOptions{}) == kMaxExamplesAtOnce);
+    REQUIRE(encoded(cegis) < kMaxExamplesAtOnce);
 }
 
 TEST_CASE("solver exports SMT2 with structure, assumptions, and examples") {

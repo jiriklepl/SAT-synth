@@ -123,7 +123,7 @@ Any other top-level key is an error. A Dataset JSON that selects a built-in Data
   - `bits(value, width)`: Emit `width` LSB-first bits `((value >> i) & 1) != 0` for `i in 0 .. width - 1`.
   - `state_bits(tuple_var, width)`: For each element `s` in `tuple_var`, emit `bits(s, width)`.
 
-When the total domain size exceeds `--max-materialized-examples` (default `65536` for solving), `sat_synth_cpp` avoids unrolling all examples into RAM and automatically switches to symbolic QF_BV CEGIS (`SymbolicVerifier`).
+When the total domain size exceeds `--max-materialized-examples` (default `65536` for solving), `sat_synth_cpp` avoids unrolling all examples into RAM and automatically switches to symbolic QF_BV CEGIS (`SymbolicVerifier`). See [Solver options](#solver-options) for Datasets that are unrolled.
 
 A Dataset that is not Materialized has a few limits, and exceeding them is an error: quantified values lie between 0 and 2^30; `required_bits`, a width, and the start index of `count` do not depend on quantified variables; and both branches of a conditional that emits bits emit the same number of them.
 
@@ -184,6 +184,14 @@ OUT0: T0
 ```
 
 With `--lut3`, an instruction may also be a lookup table, `T0: LUT3(0x96, I0, I1, I2)`, see [Three-input lookup tables](#three-input-lookup-tables).
+
+### Solver options
+
+The solver looks for a Program within the Instruction budget, which `--budget` overrides.
+
+- **Examples.** Up to 128 Examples go to the solver all at once. With more, it starts from 64 (`--cegis-initial-size`) and gets others only as Counterexamples to the Programs that it proposes, since the time and memory to encode an Example add up and few of them decide. `--cegis` asks for that with any number of Examples, `--cegis=false` or `--do-all` for all of them at once, and `--batch-size` for all of them in batches.
+
+### Assumptions and logs
 
 Assumption files use the same text format. Blank lines and lines starting with `#` are ignored. Use `--assume -` to read assumptions from stdin. An assumption states what an instruction computes, so its operands may come in either order, and a gate may read the same source twice. When the assumptions spell out the whole program (every instruction and every output), the program is checked against the dataset directly, without building a solver query; this is the intended way to verify or post-process an existing program.
 

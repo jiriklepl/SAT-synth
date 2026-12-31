@@ -22,6 +22,9 @@ enum class SolveStatus : std::uint8_t {
 
 constexpr std::size_t kDefaultCegisInitialSize = 64;
 constexpr std::size_t kDefaultCegisCounterexamples = 1;
+// With more Examples than this, the solver gets them as Counterexamples unless the options ask for all of them or for
+// batches. Encoding them all takes time and memory in proportion to their number, while a few usually decide.
+constexpr std::size_t kMaxExamplesAtOnce = 128;
 
 struct SolveOptions {
     std::string solver{kDefaultSolver};
@@ -34,7 +37,7 @@ struct SolveOptions {
     bool lut3 = false;
     std::optional<std::size_t> batch_size;
     bool do_all = false;
-    bool cegis = false;
+    std::optional<bool> cegis;  // by default, `kMaxExamplesAtOnce` decides
     std::size_t cegis_initial_size = kDefaultCegisInitialSize;
     std::size_t cegis_counterexamples = kDefaultCegisCounterexamples;
     PostProcessOptions postprocess;

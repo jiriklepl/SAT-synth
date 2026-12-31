@@ -90,6 +90,9 @@ cxxopts::Options make_options() {
     const std::string resynthesis_window_help =
         std::format("Most instructions in a resynthesis window (default: {}, or {} with --lut3)",
                     kDefaultResynthesisMaxInstructions, kDefaultLutResynthesisMaxInstructions);
+    const std::string cegis_help =
+        std::format("Use counterexample-guided solving; the default for more than {} examples, =false turns it off",
+                    kMaxExamplesAtOnce);
     const std::string solver_help =
         std::format("Solver to use: {}, {}, {}", kSolverZ3, kSolverSimpleTactic, kSolverCtxSimplifyTactic);
     // clang-format off
@@ -122,8 +125,8 @@ cxxopts::Options make_options() {
         ("lut3-expressions", "Write lookup tables as logic expressions of their operands a, b, c, as in LUT3(a ^ b ^ c, ...), instead of bytes")
         ("batch-size", "Number of examples to add per encoded batch", cxxopts::value<std::size_t>())
         ("do-all", "Synthesize for all example batches at once")
-        ("cegis", "Use counterexample-guided solving")
-        ("cegis-initial-size", "Initial number of examples for --cegis", size(defaults.cegis_initial_size))
+        ("cegis", cegis_help)
+        ("cegis-initial-size", "Initial number of examples for counterexample-guided solving", size(defaults.cegis_initial_size))
         ("cegis-counterexamples", "Maximum counterexamples to add per CEGIS iteration", size(defaults.cegis_counterexamples))
         ("max-materialized-examples", "Largest quantified dataset to unroll into explicit examples; bigger domains are solved symbolically with CEGIS", cxxopts::value<std::size_t>())
         ("no-shuffle", "Disable shuffling of examples")
@@ -284,7 +287,8 @@ CliOptions parse_args(int argc, char **argv) {
     const cxxopts::ParseResult parsed = parser.parse(argc, argv);
 
     CliOptions options;
-    if (parsed.contains("help")) {
+    const auto flag = [&parsed](const std::string &name) { return parsed[name].as<bool>(); };
+    if (flag("help")) {
         options.help = true;
         return options;
     }
@@ -293,40 +297,40 @@ CliOptions parse_args(int argc, char **argv) {
     if (parsed.contains("assume")) options.assume_path = parsed["assume"].as<std::string>();
     if (parsed.contains("budget")) options.budget = parsed["budget"].as<int>();
     options.solver = parsed["solver"].as<std::string>();
-    options.encode_boolean = parsed.contains("encode-boolean");
-    options.balanced_select = parsed.contains("balanced-select");
-    options.force_ordered = parsed.contains("force-ordered");
-    options.force_useful = parsed.contains("force-useful");
-    options.lut3 = parsed.contains("lut3");
-    options.lut3_expressions = parsed.contains("lut3-expressions");
+    options.encode_boolean = flag("encode-boolean");
+    options.balanced_select = flag("balanced-select");
+    options.force_ordered = flag("force-ordered");
+    options.force_useful = flag("force-useful");
+    options.lut3 = flag("lut3");
+    options.lut3_expressions = flag("lut3-expressions");
     if (parsed.contains("batch-size")) options.batch_size = parsed["batch-size"].as<std::size_t>();
-    options.do_all = parsed.contains("do-all");
-    options.cegis = parsed.contains("cegis");
+    options.do_all = flag("do-all");
+    if (parsed.contains("cegis")) options.cegis = flag("cegis");
     options.cegis_initial_size = parsed["cegis-initial-size"].as<std::size_t>();
     options.cegis_counterexamples = parsed["cegis-counterexamples"].as<std::size_t>();
     if (parsed.contains("max-materialized-examples")) {
         options.max_materialized_examples = parsed["max-materialized-examples"].as<std::size_t>();
     }
-    options.no_shuffle = parsed.contains("no-shuffle");
+    options.no_shuffle = flag("no-shuffle");
     options.seed = parsed["seed"].as<unsigned>();
-    options.quiet = parsed.contains("quiet");
+    options.quiet = flag("quiet");
     options.verbosity =
         options.quiet ? log_level::kQuiet : log_level::kResult + static_cast<int>(parsed.count("verbose"));
-    options.list_datasets = parsed.contains("list-datasets");
-    options.dump_dataset = parsed.contains("dump-dataset");
-    options.make_smt2 = parsed.contains("make-smt2");
-    options.make_dimacs = parsed.contains("make-dimacs");
-    options.make_blif = parsed.contains("make-blif");
-    options.output_blif = parsed.contains("output-blif");
-    options.profile = parsed.contains("profile");
-    options.post_process = parsed.contains("post-process");
+    options.list_datasets = flag("list-datasets");
+    options.dump_dataset = flag("dump-dataset");
+    options.make_smt2 = flag("make-smt2");
+    options.make_dimacs = flag("make-dimacs");
+    options.make_blif = flag("make-blif");
+    options.output_blif = flag("output-blif");
+    options.profile = flag("profile");
+    options.post_process = flag("post-process");
 
     if (options.list_datasets) return options;
     if (options.dataset.empty()) usage_error("--dataset is required");
-    if (options.cegis && options.do_all) {
+    if (options.cegis == true && options.do_all) {
         usage_error("--cegis and --do-all are mutually exclusive");
     }
-    if (options.cegis && (options.make_smt2 || options.make_dimacs)) {
+    if (options.cegis == true && (options.make_smt2 || options.make_dimacs)) {
         usage_error("--cegis cannot be combined with --make-smt2 or --make-dimacs");
     }
     if (options.batch_size.has_value() && *options.batch_size == 0) usage_error("--batch-size must be positive");

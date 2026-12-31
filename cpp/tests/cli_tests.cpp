@@ -5,6 +5,17 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#include <vector>
+
+namespace {
+
+// The options of `sat_synth_cpp --dataset adder` with `args`.
+CliOptions parse(std::vector<const char *> args) {
+    args.insert(args.begin(), {"sat_synth_cpp", "--dataset", "adder"});
+    return parse_args(static_cast<int>(args.size()), const_cast<char **>(args.data()));
+}
+
+}  // namespace
 
 TEST_CASE("CLI parses supported solver options") {
     const char *argv[] = {
@@ -59,7 +70,7 @@ TEST_CASE("CLI parses supported solver options") {
     REQUIRE(options.balanced_select);
     REQUIRE(options.force_ordered);
     REQUIRE(options.force_useful);
-    REQUIRE(options.cegis);
+    REQUIRE(options.cegis == true);
     REQUIRE(options.cegis_initial_size == 2);
     REQUIRE(options.cegis_counterexamples == 2);
     REQUIRE(options.no_shuffle);
@@ -84,6 +95,14 @@ TEST_CASE("CLI parses supported solver options") {
     REQUIRE(options.post_process_resynthesis_max_instructions == 6);
     REQUIRE(options.post_process_resynthesis_patience == 7);
     REQUIRE(options.generator_timeout == 0.25);
+}
+
+TEST_CASE("CLI takes =false for a flag") {
+    REQUIRE_FALSE(parse({}).cegis.has_value());
+    REQUIRE(parse({"--cegis"}).cegis == true);
+    REQUIRE(parse({"--cegis=false", "--do-all"}).cegis == false);
+    REQUIRE(parse({"--post-process"}).post_process);
+    REQUIRE_FALSE(parse({"--post-process=false"}).post_process);
 }
 
 TEST_CASE("CLI parses verbosity levels") {

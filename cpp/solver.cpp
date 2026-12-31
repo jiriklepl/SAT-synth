@@ -247,6 +247,13 @@ bool assumed_program_is_correct(const Program &program, const Dataset &dataset, 
     return verifier == nullptr || symbolic_counterexamples(*verifier, program, 1, profile).empty();
 }
 
+// Whether the solver gets the Examples as Counterexamples: always for a domain that is not unrolled.
+bool uses_cegis(const Dataset &dataset, const SolveOptions &options) {
+    if (!dataset.fully_materialized) return true;
+    if (options.cegis.has_value()) return *options.cegis;
+    return !options.do_all && !options.batch_size.has_value() && dataset.examples.size() > kMaxExamplesAtOnce;
+}
+
 z3::solver create_fully_constrained_solver(z3::context &ctx, const Dataset &dataset, const ProgramShape &shape,
                                            const SolveOptions &options) {
     z3::solver solver = create_base_solver(ctx, shape, options);
@@ -263,6 +270,7 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
     std::unique_ptr<SymbolicVerifier> verifier;
     if (!dataset.fully_materialized) {
         if (options.do_all) require_materialized(dataset, "--do-all");
+        if (options.cegis == false) require_materialized(dataset, "--cegis=false");
         if (!dataset.quantified)
             throw std::runtime_error("the dataset is not materialized and has no quantified specification");
         verifier = std::make_unique<SymbolicVerifier>(dataset.quantified);
@@ -286,7 +294,7 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
         z3_result = correct ? z3::sat : z3::unsat;
         program = std::move(assumed);
     } else {
-        const bool use_cegis = options.cegis || verifier != nullptr;
+        const bool use_cegis = uses_cegis(dataset, options);
         log(options.logger, log_level::kProgress, "Solving with solver={}, mode={}, batch-size={}, {}{}",
             options.solver, use_cegis ? "cegis" : (options.do_all ? "do-all" : "batched"),
             options.batch_size.has_value() ? std::to_string(*options.batch_size) : "all",

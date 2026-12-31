@@ -28,7 +28,7 @@ struct CliOptions {
     bool lut3_expressions = false;
     std::optional<std::size_t> batch_size;
     bool do_all = false;
-    bool cegis = false;
+    std::optional<bool> cegis;
     std::size_t cegis_initial_size = kDefaultCegisInitialSize;
     std::size_t cegis_counterexamples = kDefaultCegisCounterexamples;
     std::optional<std::size_t> max_materialized_examples;

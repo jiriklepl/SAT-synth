@@ -294,6 +294,9 @@ TEST_CASE("symbolic datasets reject operations that need every example") {
     SolveOptions do_all;
     do_all.do_all = true;
     REQUIRE_THROWS(solve_dataset(dataset, do_all));
+    SolveOptions no_cegis;
+    no_cegis.cegis = false;
+    REQUIRE_THROWS(solve_dataset(dataset, no_cegis));
 }
 
 TEST_CASE("symbolic lowering matches native evaluation across all scalar and boolean operators") {
