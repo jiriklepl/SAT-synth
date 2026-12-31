@@ -50,7 +50,7 @@ struct Search {
     VerificationOracle &oracle;
     const PostProcessOptions &options;
     ProfileData *profile;
-    ResynthesisCache resynthesis_cache;
+    ResynthesisState resynthesis;
 
     ProgramScore score(const Program &program, const PostProcessScorePhase &phase) const {
         return score_program(program, oracle.num_inputs(), oracle.packed(), phase, options.random_seed);
@@ -88,7 +88,7 @@ struct Search {
             .profile = profile,
             .simulation = simulation,
             .seen = seen,
-            .resynthesis_cache = resynthesis_cache,
+            .resynthesis = resynthesis,
         };
 
         std::vector<Program> candidates;
@@ -194,7 +194,7 @@ Program post_process_program(const Program &program, std::span<const Example> ex
         if (!oracle.verify_candidate(canonical, program_key(canonical))) return program;
         best = std::move(canonical);
 
-        Search search{.oracle = oracle, .options = options, .profile = profile, .resynthesis_cache = {}};
+        Search search{.oracle = oracle, .options = options, .profile = profile, .resynthesis = {}};
         for (std::size_t phase_idx = 0; phase_idx < options.score_phases.size(); ++phase_idx) {
             const PostProcessScorePhase &phase = options.score_phases[phase_idx];
             if (phase.empty()) throw std::logic_error("post-process score phase must not be empty");

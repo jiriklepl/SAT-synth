@@ -5,6 +5,8 @@
 #include "profile.hpp"
 #include "program.hpp"
 
+#include <z3++.h>
+
 #include <cstddef>
 #include <cstdint>
 
@@ -70,9 +72,15 @@ private:
     std::vector<std::optional<PackedMask>> observability_;
 };
 
-// Results of local resynthesis keyed by the window function, kept for a whole post-processing run: most windows
-// are unchanged from one round to the next. `nullopt` records that no shorter implementation exists.
-using ResynthesisCache = std::map<std::string, std::optional<Program>>;
+// What local resynthesis keeps for a whole post-processing run.
+struct ResynthesisState {
+    // The replacements found, keyed by the window function: most windows are unchanged from one round to the next.
+    // `nullopt` records that no shorter implementation exists.
+    std::map<std::string, std::optional<Program>> replacements;
+    // Created with the first window. All windows share it, because a new context costs about as much as the smallest
+    // queries.
+    std::optional<z3::context> ctx;
+};
 
 // Everything a generator needs to derive candidates from one canonical base program.
 struct GeneratorContext {
@@ -84,7 +92,7 @@ struct GeneratorContext {
     ProfileData *profile;
     BaseSimulation &simulation;
     std::set<std::string> &seen;  // canonical keys of the candidates already derived from `base`
-    ResynthesisCache &resynthesis_cache;
+    ResynthesisState &resynthesis;
 };
 
 // One invocation of one generator: enforces the candidate cap and the time budget, collects the candidates in

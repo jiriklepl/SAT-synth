@@ -124,7 +124,7 @@ struct LutGenerators {
     std::vector<Example> examples;
     PostProcessOptions options{.enabled = true, .lut3 = true};
     ProfileData profile;
-    ResynthesisCache resynthesis_cache;
+    ResynthesisState resynthesis;
 
     LutGenerators(int inputs, std::vector<Example> basis) : num_inputs(inputs), examples(std::move(basis)) {}
 
@@ -146,7 +146,7 @@ struct LutGenerators {
             .profile = &profile,
             .simulation = simulation,
             .seen = seen,
-            .resynthesis_cache = resynthesis_cache,
+            .resynthesis = resynthesis,
         };
         GeneratorRun generator_run(context, id);
         generate(context, generator_run);
@@ -640,7 +640,7 @@ TEST_CASE("lookup-table resynthesis shortens a window and prunes by the halved l
     REQUIRE(prune.run(PostProcessGenerator::Resynthesis, generate_resynthesis_candidates, parity).empty());
     REQUIRE(prune.profile.post_processing_resynthesis_windows_pruned == 1);
     REQUIRE(prune.profile.post_processing_resynthesis_windows_sat == 0);
-    REQUIRE(prune.resynthesis_cache.empty());
+    REQUIRE(prune.resynthesis.replacements.empty());
 }
 
 TEST_CASE("symbolic verifier agrees with native verification on lookup-table programs") {

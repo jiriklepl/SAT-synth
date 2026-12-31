@@ -83,7 +83,7 @@ struct GeneratorHarness {
     std::vector<Example> examples;
     PostProcessOptions options = enabled_options();
     ProfileData profile;
-    ResynthesisCache resynthesis_cache;
+    ResynthesisState resynthesis;
 
     GeneratorHarness(int inputs, int outputs) : num_inputs(inputs), num_outputs(outputs) {}
 
@@ -104,7 +104,7 @@ struct GeneratorHarness {
             .profile = &profile,
             .simulation = simulation,
             .seen = seen,
-            .resynthesis_cache = resynthesis_cache,
+            .resynthesis = resynthesis,
         };
         GeneratorRun generator_run(context, id);
         generate(context, generator_run);
@@ -817,7 +817,8 @@ TEST_CASE("resynthesis generator prunes windows by a lower bound on the Length w
     REQUIRE(harness.run(PostProcessGenerator::Resynthesis, generate_resynthesis_candidates, program).empty());
     REQUIRE(harness.profile.generator(PostProcessGenerator::Resynthesis).considered == 1);
     REQUIRE(harness.profile.post_processing_resynthesis_windows_pruned == 1);
-    REQUIRE(harness.resynthesis_cache.empty());
+    REQUIRE(harness.resynthesis.replacements.empty());
+    REQUIRE_FALSE(harness.resynthesis.ctx.has_value());
 }
 
 TEST_CASE("resynthesis generator caches window functions across base programs") {
@@ -830,12 +831,45 @@ TEST_CASE("resynthesis generator caches window functions across base programs") 
     REQUIRE(harness.run(PostProcessGenerator::Resynthesis, generate_resynthesis_candidates, program).empty());
     REQUIRE(harness.profile.post_processing_resynthesis_windows_pruned == 0);
     REQUIRE(harness.profile.post_processing_resynthesis_windows_cached == 0);
-    REQUIRE(harness.resynthesis_cache.size() == 1);
-    REQUIRE_FALSE(harness.resynthesis_cache.begin()->second.has_value());
+    REQUIRE(harness.resynthesis.replacements.size() == 1);
+    REQUIRE_FALSE(harness.resynthesis.replacements.begin()->second.has_value());
 
     REQUIRE(harness.run(PostProcessGenerator::Resynthesis, generate_resynthesis_candidates, program).empty());
     REQUIRE(harness.profile.post_processing_resynthesis_windows_cached == 1);
-    REQUIRE(harness.resynthesis_cache.size() == 1);
+    REQUIRE(harness.resynthesis.replacements.size() == 1);
+}
+
+TEST_CASE("resynthesis generator answers all its queries in one solver context") {
+    // The windows differ in their numbers of inputs, and hence in the width of variables of the same name.
+    const auto run = [](GeneratorHarness &harness, const Program &program) {
+        harness.options.resynthesis_max_instructions = 3;
+        harness.options.resynthesis_patience = 0;  // no limit on the windows that are replaced
+        return harness.run(PostProcessGenerator::Resynthesis, generate_resynthesis_candidates, program);
+    };
+    GeneratorHarness shared(7, 1);
+    shared.examples = all_examples(7, [](const std::vector<int> &inputs) { return (inputs[0] ^ inputs[1]) != 0; });
+    // (I0 | I1) ^ (I0 & I1) takes one gate. A window loses one instruction at a time.
+    const Program small{{Instruction{kOpOr, 1, 2}, Instruction{kOpAnd, 1, 2}, Instruction{kOpXor, 8, 9}}, {10}};
+    REQUIRE(shortest_length(run(shared, small)) == 2);
+    REQUIRE(shared.resynthesis.ctx.has_value());
+    // A mark on the context that a new one would not have. The windows have no floating-point numbers.
+    shared.resynthesis.ctx->set_rounding_mode(z3::RTZ);
+
+    shared.examples = all_examples(7, [](const std::vector<int> &inputs) {
+        return ((inputs[0] ^ inputs[1]) & inputs[2] & inputs[3] & inputs[4] & inputs[5] & inputs[6]) != 0;
+    });
+    const Program large{{Instruction{kOpAnd, 3, 4}, Instruction{kOpAnd, 5, 6}, Instruction{kOpAnd, 8, 9},
+                         Instruction{kOpAnd, 7, 10}, Instruction{kOpOr, 1, 2}, Instruction{kOpAnd, 1, 2},
+                         Instruction{kOpXor, 12, 13}, Instruction{kOpAnd, 11, 14}},
+                        {15}};
+    REQUIRE(shortest_length(run(shared, large)) < 8);
+    REQUIRE(shared.resynthesis.replacements.size() > 1);
+    z3::context &ctx = *shared.resynthesis.ctx;
+    REQUIRE(z3::eq(ctx.fpa_rounding_mode(), z3::expr(ctx, Z3_mk_fpa_rtz(ctx))));
+
+    GeneratorHarness fresh(7, 1);
+    fresh.examples = shared.examples;
+    REQUIRE(shortest_length(run(fresh, large)) == shortest_length(run(shared, large)));
 }
 
 TEST_CASE("generators respect the candidate cap") {

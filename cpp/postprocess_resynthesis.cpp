@@ -190,7 +190,7 @@ struct SynthesisResult {
     bool decided = true;             // false if the solver gave up, e.g. on a timeout
 };
 
-SynthesisResult synthesize(const WindowFunction &function, std::size_t program_length, bool lut3,
+SynthesisResult synthesize(z3::context &ctx, const WindowFunction &function, std::size_t program_length, bool lut3,
                            std::optional<int> timeout_ms) {
     std::vector<std::pair<std::uint64_t, WindowFunction::Row>> rows;
     for (const auto &entry : function.rows) {
@@ -217,7 +217,6 @@ SynthesisResult synthesize(const WindowFunction &function, std::size_t program_l
         }
     }
 
-    z3::context ctx;
     z3::solver solver = make_solver(ctx);
     add_exprs(solver, build_program(ctx, shape, EncodingOptions{}));
     const PackedBatchEncoding batch = build_packed_batch(ctx, inputs, "window", shape, EncodingOptions{});
@@ -301,15 +300,18 @@ void generate_resynthesis_candidates(GeneratorContext &context, GeneratorRun &ru
                 continue;
             }
             const std::string key = cache_key(function, target_length);
-            auto cached = context.resynthesis_cache.find(key);
-            if (cached != context.resynthesis_cache.end()) {
+            auto &replacements = context.resynthesis.replacements;
+            auto cached = replacements.find(key);
+            if (cached != replacements.end()) {
                 if (context.profile != nullptr) ++context.profile->post_processing_resynthesis_windows_cached;
             } else {
                 const std::optional<int> timeout_ms = run.remaining_timeout_ms();
                 if (timeout_ms == 0) return;
-                SynthesisResult result = synthesize(function, target_length, context.options.lut3, timeout_ms);
+                if (!context.resynthesis.ctx.has_value()) context.resynthesis.ctx.emplace();
+                SynthesisResult result = synthesize(*context.resynthesis.ctx, function, target_length,
+                                                    context.options.lut3, timeout_ms);
                 if (!result.decided) continue;
-                cached = context.resynthesis_cache.emplace(key, std::move(result.program)).first;
+                cached = replacements.emplace(key, std::move(result.program)).first;
             }
             if (!cached->second.has_value()) continue;
             if (context.profile != nullptr) ++context.profile->post_processing_resynthesis_windows_sat;
