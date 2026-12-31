@@ -90,6 +90,7 @@ public:
     void mark_verified(const std::string &key);
     void add_examples(std::span<const Example> learned);
 
+    // Throws `Interrupted` if Ctrl-C ends a proof without a limit; a proof that runs out of time is a rejection.
     bool verify_candidate(const Program &candidate, const std::string &canonical_key = {},
                           std::optional<int> timeout_ms = std::nullopt,
                           std::size_t max_counterexamples = kOracleCounterexamples);

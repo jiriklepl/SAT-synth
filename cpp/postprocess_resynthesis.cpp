@@ -230,6 +230,7 @@ SynthesisResult synthesize(const WindowFunction &function, std::size_t program_l
 
     const z3::check_result result = solver.check();
     if (result == z3::sat) return {.program = extract_program(ctx, solver.get_model(), shape), .decided = true};
+    if (result == z3::unknown && was_interrupted(solver)) throw Interrupted();
     return {.program = std::nullopt, .decided = result == z3::unsat};
 }
 

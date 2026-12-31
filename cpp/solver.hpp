@@ -40,6 +40,9 @@ struct SolveOptions {
     std::optional<bool> cegis;  // by default, `kMaxExamplesAtOnce` decides
     std::size_t cegis_initial_size = kDefaultCegisInitialSize;
     std::size_t cegis_counterexamples = kDefaultCegisCounterexamples;
+    // The search for a program ends undecided after so many seconds. Post-processing and the final verification of the
+    // program do not count.
+    std::optional<double> timeout_seconds;
     PostProcessOptions postprocess;
     ProfileData *profile = nullptr;
     const Logger *logger = nullptr;

@@ -14,10 +14,12 @@
 #include <z3++.h>
 
 #include <cstddef>
+#include <cstdint>
 
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -45,8 +47,33 @@ std::string encoding_summary(const EncodingOptions &encoding) {
                        flag(encoding.balanced_select));
 }
 
-z3::check_result timed_check(z3::solver &solver, ProfileData *profile, const Logger *logger,
+// The end of the time that the search for a program may take, if there is one.
+class Deadline {
+public:
+    explicit Deadline(std::optional<double> seconds) {
+        constexpr double kLongest = 1e9;  // about 30 years, which the clock can still represent
+        if (!seconds.has_value()) return;
+        end_ = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                  std::chrono::duration<double>(std::min(*seconds, kLongest)));
+    }
+
+    // The milliseconds that are left, 0 if there are none; nullopt without a limit.
+    std::optional<int> remaining_ms() const {
+        if (!end_.has_value()) return std::nullopt;
+        const std::int64_t left = std::chrono::ceil<std::chrono::milliseconds>(*end_ - Clock::now()).count();
+        return static_cast<int>(std::clamp<std::int64_t>(left, 0, std::numeric_limits<int>::max()));
+    }
+
+private:
+    std::optional<Clock::time_point> end_;
+};
+
+z3::check_result timed_check(z3::solver &solver, const Deadline &deadline, ProfileData *profile, const Logger *logger,
                              const std::string &context) {
+    if (const std::optional<int> timeout_ms = deadline.remaining_ms()) {
+        if (*timeout_ms == 0) return z3::unknown;
+        solver.set("timeout", static_cast<unsigned>(*timeout_ms));
+    }
     const auto start = Clock::now();
     const z3::check_result result = solver.check();
     const double seconds = elapsed_seconds(start);
@@ -105,18 +132,25 @@ std::vector<std::size_t> timed_verify_program_packed(const Program &program, con
     return mismatches;
 }
 
-// Counterexamples to `program` from the whole quantified domain; the verifier keeps the time itself.
-std::vector<Example> symbolic_counterexamples(SymbolicVerifier &verifier, const Program &program,
-                                              std::size_t max_counterexamples, ProfileData *profile) {
-    return verifier.find_counterexamples(program, max_counterexamples, std::nullopt, profile);
+// Counterexamples to `program` from the whole quantified domain, or nullopt if the solver gave up; the verifier keeps
+// the time itself.
+std::optional<std::vector<Example>> symbolic_counterexamples(SymbolicVerifier &verifier, const Program &program,
+                                                             std::size_t max_counterexamples, const Deadline &deadline,
+                                                             ProfileData *profile) {
+    bool gave_up = false;
+    std::vector<Example> counterexamples =
+        verifier.find_counterexamples(program, max_counterexamples, deadline.remaining_ms(), profile, &gave_up);
+    if (gave_up) return std::nullopt;
+    return counterexamples;
 }
 
 // Counterexample-guided synthesis. `dataset.examples` is checked natively with packed simulation; when `verifier` is
 // set (quantified datasets that are not unrolled) a candidate that passes all of them is additionally proven for
 // the whole quantified domain, and any counterexample is appended to `learned` and encoded into the solver.
 z3::check_result solve_with_cegis(z3::context &ctx, z3::solver &solver, const Dataset &dataset,
-                                  const ProgramShape &shape, const SolveOptions &options, SymbolicVerifier *verifier,
-                                  std::vector<Example> &learned, std::optional<Program> &program) {
+                                  const ProgramShape &shape, const SolveOptions &options, const Deadline &deadline,
+                                  SymbolicVerifier *verifier, std::vector<Example> &learned,
+                                  std::optional<Program> &program) {
     const PackedExamples packed_examples = pack_examples(dataset.examples, shape.num_inputs, shape.num_outputs);
     boost::dynamic_bitset<> active(dataset.examples.size());
     const std::size_t initial_count = std::min(options.cegis_initial_size, dataset.examples.size());
@@ -128,8 +162,8 @@ z3::check_result solve_with_cegis(z3::context &ctx, z3::solver &solver, const Da
 
     std::size_t iteration = 0;
     while (true) {
-        const z3::check_result result =
-            timed_check(solver, options.profile, options.logger, std::format("CEGIS iteration {}", iteration));
+        const z3::check_result result = timed_check(solver, deadline, options.profile, options.logger,
+                                                    std::format("CEGIS iteration {}", iteration));
         if (result != z3::sat) return result;
 
         program = timed_extract_program(ctx, solver.get_model(), shape, options.profile);
@@ -141,8 +175,10 @@ z3::check_result solve_with_cegis(z3::context &ctx, z3::solver &solver, const Da
         std::vector<Example> counterexamples;
         if (mismatches.empty()) {
             if (verifier == nullptr) return result;
-            counterexamples =
-                symbolic_counterexamples(*verifier, *program, options.cegis_counterexamples, options.profile);
+            std::optional<std::vector<Example>> found = symbolic_counterexamples(
+                *verifier, *program, options.cegis_counterexamples, deadline, options.profile);
+            if (!found.has_value()) return z3::unknown;
+            counterexamples = std::move(*found);
             if (counterexamples.empty()) return result;
             learned.insert(learned.end(), counterexamples.begin(), counterexamples.end());
         } else {
@@ -190,19 +226,19 @@ void add_batch(z3::context &ctx, z3::solver &solver, const Dataset &dataset, con
 }
 
 z3::check_result solve_with_batches(z3::context &ctx, z3::solver &solver, const Dataset &dataset,
-                                    const ProgramShape &shape, const SolveOptions &options) {
+                                    const ProgramShape &shape, const SolveOptions &options, const Deadline &deadline) {
     z3::check_result result = z3::unknown;
     for (const Batch &batch : example_batches(dataset, options)) {
         const std::size_t number = batch.index + 1;
         log(options.logger, log_level::kTrace, "Encoding batch {} examples [{}, {})", number, batch.begin, batch.end);
         add_batch(ctx, solver, dataset, shape, options, batch);
         if (options.do_all) continue;
-        result = timed_check(solver, options.profile, options.logger, std::format("Batch {}", number));
+        result = timed_check(solver, deadline, options.profile, options.logger, std::format("Batch {}", number));
         if (result != z3::sat) break;
         log(options.logger, log_level::kProgress, "Processed {}/{} examples", batch.end, dataset.examples.size());
     }
     if (options.do_all) {
-        result = timed_check(solver, options.profile, options.logger, "All batches");
+        result = timed_check(solver, deadline, options.profile, options.logger, "All batches");
     }
     return result;
 }
@@ -239,12 +275,16 @@ z3::solver create_base_solver(z3::context &ctx, const ProgramShape &shape, const
 
 // Decides what the solver would: whether `program` is valid and correct on every example (for a domain that is not
 // unrolled: every Example of the Quantified specification).
-bool assumed_program_is_correct(const Program &program, const Dataset &dataset, const ProgramShape &shape,
-                                SymbolicVerifier *verifier, ProfileData *profile) {
-    if (validate_program_invariants(program, shape.num_inputs, shape.num_outputs).has_value()) return false;
+z3::check_result check_assumed_program(const Program &program, const Dataset &dataset, const ProgramShape &shape,
+                                       const Deadline &deadline, SymbolicVerifier *verifier, ProfileData *profile) {
+    if (validate_program_invariants(program, shape.num_inputs, shape.num_outputs).has_value()) return z3::unsat;
     if (!timed_verify_program(program, dataset.examples, shape.num_inputs, shape.num_outputs, profile).empty())
-        return false;
-    return verifier == nullptr || symbolic_counterexamples(*verifier, program, 1, profile).empty();
+        return z3::unsat;
+    if (verifier == nullptr) return z3::sat;
+    const std::optional<std::vector<Example>> counterexamples =
+        symbolic_counterexamples(*verifier, program, 1, deadline, profile);
+    if (!counterexamples.has_value()) return z3::unknown;
+    return counterexamples->empty() ? z3::sat : z3::unsat;
 }
 
 // Whether the solver gets the Examples as Counterexamples: always for a domain that is not unrolled.
@@ -276,10 +316,11 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
         verifier = std::make_unique<SymbolicVerifier>(dataset.quantified);
     }
     const auto start = Clock::now();
+    const Deadline deadline(options.timeout_seconds);
     if (verifier != nullptr) {
         // First of all, so that a mistake in the dataset is reported whatever the outcome would be.
         log(options.logger, log_level::kProgress, "Proving that every example can be evaluated");
-        if (!verifier->prove_defined(std::nullopt, options.profile)) {
+        if (!verifier->prove_defined(deadline.remaining_ms(), options.profile)) {
             return {.status = SolveStatus::Unknown, .program = std::nullopt, .elapsed_seconds = elapsed_seconds(start)};
         }
     }
@@ -290,8 +331,7 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
         // Nothing is left for the solver to choose, and evaluating a program is much cheaper than encoding it.
         log(options.logger, log_level::kProgress,
             "Assumptions fix the whole program; checking it without the solver");
-        const bool correct = assumed_program_is_correct(*assumed, dataset, shape, verifier.get(), options.profile);
-        z3_result = correct ? z3::sat : z3::unsat;
+        z3_result = check_assumed_program(*assumed, dataset, shape, deadline, verifier.get(), options.profile);
         program = std::move(assumed);
     } else {
         const bool use_cegis = uses_cegis(dataset, options);
@@ -301,8 +341,9 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
             encoding_summary(effective_encoding(options)), options.lut3 ? ", instructions=lut3" : "");
         z3::context ctx;
         z3::solver solver = create_base_solver(ctx, shape, options);
-        z3_result = use_cegis ? solve_with_cegis(ctx, solver, dataset, shape, options, verifier.get(), learned, program)
-                              : solve_with_batches(ctx, solver, dataset, shape, options);
+        z3_result = use_cegis ? solve_with_cegis(ctx, solver, dataset, shape, options, deadline, verifier.get(),
+                                                 learned, program)
+                              : solve_with_batches(ctx, solver, dataset, shape, options, deadline);
         if (z3_result == z3::sat && !program.has_value()) {
             program = timed_extract_program(ctx, solver.get_model(), shape, options.profile);
         }
@@ -345,10 +386,14 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
     std::vector<std::size_t> mismatches =
         timed_verify_program(*program, basis, shape.num_inputs, shape.num_outputs, options.profile);
     if (mismatches.empty() && verifier != nullptr) {
-        // Final proof over the entire quantified domain.
-        if (!symbolic_counterexamples(*verifier, *program, 1, options.profile).empty()) {
-            mismatches.push_back(basis.size());
+        // Final proof over the entire quantified domain, however long it takes.
+        const std::optional<std::vector<Example>> counterexamples =
+            symbolic_counterexamples(*verifier, *program, 1, Deadline(std::nullopt), options.profile);
+        if (!counterexamples.has_value()) {
+            result.status = SolveStatus::Unknown;
+            return result;
         }
+        if (!counterexamples->empty()) mismatches.push_back(basis.size());
     }
     log(options.logger, log_level::kTrace, "Final verification found {} mismatches", mismatches.size());
     result.program = std::move(program);

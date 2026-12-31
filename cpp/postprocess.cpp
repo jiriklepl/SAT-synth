@@ -1,6 +1,7 @@
 #include "postprocess.hpp"
 
 #include "datasets.hpp"
+#include "encoding.hpp"
 #include "logging.hpp"
 #include "postprocess_internal.hpp"
 #include "profile.hpp"
@@ -144,8 +145,10 @@ struct Search {
     // program found so far. For the default score that is a sideways step (no rewrite makes a program longer)
     // onto programs with other neighbors, which is what leads out of local optima; `plateau_rounds` bounds how
     // many rounds in a row may pass without progress.
-    Program run_phase(const Program &start, const PostProcessScorePhase &phase) {
-        Program best = start;
+    //
+    // `best` starts as `start` and is always the best program so far, also if Ctrl-C ends the phase with an exception.
+    void run_phase(Program &best, const PostProcessScorePhase &phase) {
+        const Program start = best;
         std::vector<Program> beam{start};
         std::set<std::string> visited{program_key(start)};
         std::size_t stale_rounds = 0;
@@ -170,7 +173,7 @@ struct Search {
                 break;
             }
         }
-        return score(best, phase) < score(start, phase) ? best : start;
+        if (!(score(best, phase) < score(start, phase))) best = start;
     }
 };
 
@@ -184,23 +187,29 @@ Program post_process_program(const Program &program, std::span<const Example> ex
         program.instrs.size());
 
     VerificationOracle oracle(examples, num_inputs, num_outputs, options.verifier, profile);
-    Program best = canonicalize_program(options.lut3 ? to_lut_program(program) : program, num_inputs);
-    require_valid_program(best, num_inputs, num_outputs, "post-process canonical input program");
-    if (!oracle.verify_candidate(best, program_key(best))) return program;
+    Program best = program;
+    try {
+        Program canonical = canonicalize_program(options.lut3 ? to_lut_program(program) : program, num_inputs);
+        require_valid_program(canonical, num_inputs, num_outputs, "post-process canonical input program");
+        if (!oracle.verify_candidate(canonical, program_key(canonical))) return program;
+        best = std::move(canonical);
 
-    Search search{.oracle = oracle, .options = options, .profile = profile, .resynthesis_cache = {}};
-    for (std::size_t phase_idx = 0; phase_idx < options.score_phases.size(); ++phase_idx) {
-        const PostProcessScorePhase &phase = options.score_phases[phase_idx];
-        if (phase.empty()) throw std::logic_error("post-process score phase must not be empty");
-        log(options.logger, log_level::kTrace, "Post-process phase {}/{} metrics={}", phase_idx + 1,
-            options.score_phases.size(), score_phase_summary(phase));
-        const std::size_t before = best.instrs.size();
-        best = search.run_phase(best, phase);
-        if (best.instrs.size() < before) {
-            log(options.logger, log_level::kProgress,
-                "Post-process phase {} reduced program from {} to {} instructions", phase_idx + 1, before,
-                best.instrs.size());
+        Search search{.oracle = oracle, .options = options, .profile = profile, .resynthesis_cache = {}};
+        for (std::size_t phase_idx = 0; phase_idx < options.score_phases.size(); ++phase_idx) {
+            const PostProcessScorePhase &phase = options.score_phases[phase_idx];
+            if (phase.empty()) throw std::logic_error("post-process score phase must not be empty");
+            log(options.logger, log_level::kTrace, "Post-process phase {}/{} metrics={}", phase_idx + 1,
+                options.score_phases.size(), score_phase_summary(phase));
+            const std::size_t before = best.instrs.size();
+            search.run_phase(best, phase);
+            if (best.instrs.size() < before) {
+                log(options.logger, log_level::kProgress,
+                    "Post-process phase {} reduced program from {} to {} instructions", phase_idx + 1, before,
+                    best.instrs.size());
+            }
         }
+    } catch (const Interrupted &) {
+        log(options.logger, log_level::kResult, "Post-processing was interrupted");
     }
 
     log(options.logger, log_level::kProgress, "Post-processing finished with {} output instructions",

@@ -593,7 +593,7 @@ TEST_CASE("the solver reports an example that cannot be evaluated even if a few 
     REQUIRE_THROWS_WITH(solve_dataset(dataset, SolveOptions{}), "Division by zero in dataset expression");
 }
 
-TEST_CASE("the proof that every example can be evaluated has a time limit") {
+TEST_CASE("the proof that every example can be evaluated has the time limit of the search") {
     const nlohmann::json definition = {
         {"budget", 1},
         {"num_inputs", 1},
@@ -616,6 +616,12 @@ TEST_CASE("the proof that every example can be evaluated has a time limit") {
     REQUIRE(verifier.find_counterexamples(program, 1, 100, nullptr, &timed_out).empty());
     REQUIRE(timed_out);
     REQUIRE_THROWS_WITH(verifier.find_counterexamples(program, 1, 100), "symbolic verification returned unknown");
+
+    SolveOptions options;
+    options.timeout_seconds = 0.1;
+    const SolveResult result = solve_dataset(dataset, options);
+    REQUIRE(result.status == SolveStatus::Unknown);
+    REQUIRE_FALSE(result.program.has_value());
 }
 
 TEST_CASE("symbolic verifier handles empty quantifier domains") {

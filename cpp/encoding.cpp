@@ -592,3 +592,7 @@ z3::solver make_solver(z3::context &ctx, std::string_view solver_choice) {
     if (solver_choice == kSolverCtxSimplifyTactic) return bit_blast_tactic(ctx, "ctx-simplify", "sat").mk_solver();
     throw std::runtime_error(std::format("Unsupported solver: {}", solver_choice));
 }
+
+bool was_interrupted(const z3::solver &solver) {
+    return solver.reason_unknown() == "interrupted from keyboard";
+}

@@ -771,6 +771,7 @@ bool VerificationOracle::verify_candidate(const Program &candidate, const std::s
     const std::vector<Example> counterexamples =
         verifier_->find_counterexamples(candidate, max_counterexamples, timeout_ms, profile_, &gave_up);
     if (gave_up) {
+        if (!timeout_ms.has_value()) throw Interrupted();  // Only Ctrl-C ends a query without a limit.
         return false;
     }
     if (counterexamples.empty()) {

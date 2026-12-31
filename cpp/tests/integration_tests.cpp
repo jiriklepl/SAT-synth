@@ -1,13 +1,19 @@
 #include "cli.hpp"
 #include "dataset_json.hpp"
 #include "datasets.hpp"
+#include "logging.hpp"
+#include "postprocess.hpp"
 #include "program.hpp"
+#include "solver.hpp"
+#include "symbolic_verifier.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
 #include <atomic>
 #include <cctype>
+#include <chrono>
+#include <csignal>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -15,6 +21,7 @@
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -172,6 +179,112 @@ TEST_CASE("CLI solves with encoding flags") {
     assert_cli_solves(dataset, {"--balanced-select"});
 }
 
+TEST_CASE("CLI exit codes tell a program, a proof that there is none, an error and no verdict apart") {
+    // The numbers are documented in cpp/README.md.
+    STATIC_REQUIRE(kExitSuccess == 0);
+    STATIC_REQUIRE(kExitNoProgram == 1);
+    STATIC_REQUIRE(kExitError == 2);
+    STATIC_REQUIRE(kExitUndecided == 3);
+    REQUIRE(invoke_cli_dataset(make_xor_dataset(1)).returncode == kExitSuccess);
+    REQUIRE(invoke_cli_dataset(make_xor_dataset(0)).returncode == kExitNoProgram);
+    REQUIRE(invoke_cli_args({"--dataset", "adder", "--timeout", "-1"}).returncode == kExitError);
+
+    // A program needs 8 gates, and the proof of that takes much longer than the limit.
+    const std::vector<std::string> hard = {"--dataset", "gol2", "--budget", "7", "--timeout", "0.2"};
+    const CliRunResult undecided = invoke_cli_args(hard);
+    REQUIRE(undecided.returncode == kExitUndecided);
+    REQUIRE(undecided.stdout_text.empty());
+    REQUIRE(undecided.stderr_text.contains("UNKNOWN in "));
+    std::vector<std::string> quiet = hard;
+    quiet.emplace_back("--quiet");
+    REQUIRE(invoke_cli_args(quiet).returncode == kExitUndecided);
+}
+
+TEST_CASE("Ctrl-C ends the search undecided, and post-processing with the best program so far") {
+    // A solver that runs takes over the signal; at any other moment it is ignored here.
+    const auto previous = std::signal(SIGINT, SIG_IGN);
+    const auto interrupted = [](const auto &run) {
+        std::atomic<bool> done = false;
+        std::thread sender([&done] {
+            while (!done) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                if (!done) std::raise(SIGINT);
+            }
+        });
+        auto result = run();
+        done = true;
+        sender.join();
+        return result;
+    };
+
+    const CliRunResult search = interrupted([] { return invoke_cli_args({"--dataset", "gol2", "--budget", "7"}); });
+    REQUIRE(search.returncode == kExitUndecided);
+    REQUIRE(search.stdout_text.empty());
+
+    // The window of all 8 gates, which are minimal, keeps the solver busy for a long time.
+    const std::string minimal =
+        "T0: AND(I0, I1)\nT1: OR(I0, I1)\nT2: OR(I2, T0)\nT3: AND(T1, T2)\n"
+        "T4: OR(T1, T2)\nT5: OR(I3, T3)\nT6: XOR(T4, T5)\nT7: AND(I4, T6)\nOUT0: T7\n";
+    const CliRunResult window = interrupted([&] {
+        return invoke_cli_args({"--dataset", "gol2", "--budget", "8", "--assume", "-", "--post-process",
+                                "--post-process-resynthesis-max-instructions", "8"},
+                               minimal);
+    });
+    INFO("stderr: " << window.stderr_text);
+    REQUIRE(window.returncode == kExitSuccess);
+    REQUIRE(parse_emitted_program(window.stdout_text, 5, 1).instrs.size() == 8);
+    REQUIRE(window.stderr_text.contains("Post-processing was interrupted"));
+
+    // The proof that this program is right takes even longer: no product of two factors is the prime 2^59 - 55.
+    const Dataset hard = build_dataset_from_json({
+        {"budget", 2},
+        {"num_inputs", 1},
+        {"num_outputs", 1},
+        {"forall", json::array({json{{"var", "x"}, {"range", {2, 1000000000}}},
+                                json{{"var", "y"}, {"range", {2, 1000000000}}}})},
+        {"inputs", {"bit(x & 1)"}},
+        {"outputs", {"bit(x * y == 576460752303423433)"}},
+    });
+    SymbolicVerifier verifier(hard.quantified);
+    std::ostringstream log;
+    const Logger logger(log_level::kResult, log);
+    PostProcessOptions options;
+    options.enabled = true;
+    options.verifier = &verifier;
+    options.logger = &logger;
+    const Program program{.instrs = {{kOpXor, 1, 1}, {kOpAnd, 0, 2}}, .outputs = {3}};
+    REQUIRE(interrupted([&] { return post_process_program(program, hard.examples, 1, 1, options); }) == program);
+    REQUIRE(log.str().contains("Post-processing was interrupted"));
+    static_cast<void>(std::signal(SIGINT, previous));
+}
+
+TEST_CASE("CLI fails if the output cannot be written") {
+    for (const std::vector<const char *> &args :
+         {std::vector<const char *>{"sat_synth_cpp", "--dataset", "adder"}, {"sat_synth_cpp", "--list-datasets"}}) {
+        std::istringstream in;
+        std::ostringstream out;
+        std::ostringstream err;
+        out.setstate(std::ios::badbit);
+        REQUIRE(run_cli(static_cast<int>(args.size()), const_cast<char **>(args.data()), in, out, err) == kExitError);
+        REQUIRE(err.str().contains("cannot write to the standard output"));
+    }
+}
+
+TEST_CASE("CLI does not print a program that failed verification as a solution") {
+    const Dataset dataset = build_dataset_from_json(default_dataset_selector("adder"));
+    const SolveResult wrong{.status = SolveStatus::VerificationFailed,
+                            .program = Program{{Instruction{kOpAnd, 1, 2}}, {4, 4}},
+                            .elapsed_seconds = 0.0,
+                            .mismatch_count = 5};
+    std::ostringstream out;
+    std::ostringstream err;
+    const Logger logger(log_level::kQuiet, err);
+    REQUIRE(report_result(wrong, dataset, CliOptions{}, logger, out, err) == kExitError);
+    REQUIRE(out.str().empty());
+    REQUIRE(err.str().contains("the program that was found is wrong on 5 examples"));
+    REQUIRE(err.str().contains("T0: AND(I0, I1)"));
+}
+
 TEST_CASE("CLI UNSAT returns non-zero exit code") {
     const json dataset = {
         {"num_inputs", 1},
@@ -224,10 +337,21 @@ TEST_CASE("CLI handles --assume from file, stdin, contradictory assumptions, and
         REQUIRE(verify_program(prog, examples, 2, 1).empty());
     }
 
-    SECTION("contradictory assumptions return non-zero") {
+    SECTION("a wrong program returns exit code 1") {
         const TempFile assume_file("T0: AND(I0, I0)\nOUT0: T0\n", ".txt");
         const CliRunResult res = invoke_cli_dataset(dataset, {"--assume", assume_file.path.string()});
-        REQUIRE(res.returncode != 0);
+        REQUIRE(res.returncode == kExitNoProgram);
+    }
+
+    SECTION("assuming nothing is an error") {
+        const TempFile comments("# no program\n\n", ".txt");
+        for (const std::string &path : {std::string("-"), comments.path.string(), std::string("/")}) {
+            INFO(path);
+            const CliRunResult res = invoke_cli_dataset(dataset, {"--assume", path});
+            REQUIRE(res.returncode == kExitError);
+            REQUIRE(res.stdout_text.empty());
+            REQUIRE(res.stderr_text.contains("Nothing is assumed in "));
+        }
     }
 
     SECTION("missing assume file returns exit code 2") {
@@ -295,6 +419,7 @@ TEST_CASE("CLI exports SMT2, DIMACS, and BLIF formats and validates export const
             {"examples", {{{"inputs", {false}}, {"outputs", {nullptr}}}}},
         };
         const CliRunResult dc_res = invoke_cli_dataset(dc_dataset, {"--make-blif"});
+        REQUIRE(dc_res.stdout_text.empty());
         REQUIRE(dc_res.returncode == 2);
         REQUIRE(dc_res.stderr_text.contains("Cannot export BLIF with don't-care outputs"));
     }

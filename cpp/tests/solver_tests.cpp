@@ -2,6 +2,7 @@
 #include "solver.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 #include <cstddef>
 
@@ -330,6 +331,76 @@ TEST_CASE("solver gets many examples as counterexamples unless told otherwise") 
     dataset.examples.resize(kMaxExamplesAtOnce);
     REQUIRE(encoded(SolveOptions{}) == kMaxExamplesAtOnce);
     REQUIRE(encoded(cegis) < kMaxExamplesAtOnce);
+}
+
+TEST_CASE("solver stops undecided at its time limit") {
+    // `gol2` needs 8 gates (see minimality/README.md), so no lucky guess finds a program within the limit, and the
+    // proof that there is none takes much longer.
+    Dataset hard = build_dataset_from_json(default_dataset_selector("gol2"));
+    hard.instruction_budget = 7;
+    for (const bool cegis : {false, true}) {
+        for (const std::string_view solver : {kSolverSimpleTactic, kSolverZ3}) {
+            for (const double seconds : {1e-9, 0.2}) {
+                INFO("cegis " << cegis << ", solver " << solver << ", limit " << seconds);
+                SolveOptions options;
+                options.solver = solver;
+                options.cegis = cegis;
+                options.timeout_seconds = seconds;
+                const SolveResult result = solve_dataset(hard, options);
+                REQUIRE(result.status == SolveStatus::Unknown);
+                REQUIRE_FALSE(result.program.has_value());
+                REQUIRE(result.elapsed_seconds < 30.0);
+            }
+        }
+    }
+    // The limit is for all checks together: each of these takes a moment, and all of them take seconds.
+    Dataset identity;
+    identity.num_inputs = 1;
+    identity.num_outputs = 1;
+    for (int idx = 0; idx < 2000; ++idx) identity.examples.push_back(make_example({idx % 2 == 0}, {idx % 2 == 0}));
+    SolveOptions many_checks;
+    many_checks.batch_size = 1;
+    many_checks.timeout_seconds = 0.1;
+    REQUIRE(solve_dataset(identity, many_checks).status == SolveStatus::Unknown);
+
+    // It also ends the proof of a program that is right on the first examples: no product of two factors is the prime
+    // 2^59 - 55.
+    const Dataset unproven = build_dataset_from_json({
+        {"budget", 0},
+        {"num_inputs", 1},
+        {"num_outputs", 1},
+        {"forall", nlohmann::json::array({nlohmann::json{{"var", "x"}, {"range", {2, 1000000000}}},
+                                          nlohmann::json{{"var", "y"}, {"range", {2, 1000000000}}}})},
+        {"inputs", {"bit(x * y == 576460752303423433)"}},
+        {"outputs", {"bit(0)"}},
+    });
+    SolveOptions short_proof;
+    short_proof.timeout_seconds = 0.2;
+    REQUIRE(solve_dataset(unproven, short_proof).status == SolveStatus::Unknown);
+
+    SolveOptions generous;
+    generous.timeout_seconds = 1e300;
+    REQUIRE(solve_dataset(xor_dataset(1), generous).status == SolveStatus::Sat);
+    REQUIRE(solve_dataset(xor_dataset(0), generous).status == SolveStatus::Unsat);
+
+    // The proof of a completely assumed program counts as well.
+    DatasetLoadOptions symbolic;
+    symbolic.max_materialized_examples = 0;
+    const Dataset adder = build_dataset_from_json(default_dataset_selector("adder"), symbolic);
+    const SolveResult solved = solve_dataset(adder, SolveOptions{});
+    REQUIRE(solved.status == SolveStatus::Sat);
+    SolveOptions check;
+    for (std::size_t idx = 0; idx < solved.program->instrs.size(); ++idx) {
+        check.assumptions.instructions.push_back({static_cast<int>(idx), solved.program->instrs[idx]});
+    }
+    for (std::size_t idx = 0; idx < solved.program->outputs.size(); ++idx) {
+        check.assumptions.outputs.push_back({static_cast<int>(idx), solved.program->outputs[idx]});
+    }
+    Dataset same_length = adder;
+    same_length.instruction_budget = static_cast<int>(solved.program->instrs.size());
+    REQUIRE(solve_dataset(same_length, check).status == SolveStatus::Sat);
+    check.timeout_seconds = 1e-9;
+    REQUIRE(solve_dataset(same_length, check).status == SolveStatus::Unknown);
 }
 
 TEST_CASE("solver exports SMT2 with structure, assumptions, and examples") {

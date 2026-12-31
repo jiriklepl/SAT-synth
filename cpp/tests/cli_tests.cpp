@@ -105,6 +105,18 @@ TEST_CASE("CLI takes =false for a flag") {
     REQUIRE_FALSE(parse({"--post-process=false"}).post_process);
 }
 
+TEST_CASE("CLI takes a time limit in seconds, and nothing but a number") {
+    REQUIRE(parse({}).timeout == 0.0);
+    REQUIRE(parse({"--timeout", "2.5"}).timeout == 2.5);
+    REQUIRE(parse({"--generator-timeout", "1e-1"}).generator_timeout == 0.1);
+    // `1m` is not one second, and `0,5` is not 0, which would mean unlimited.
+    for (const char *text : {"-1", "nan", "1m", "0,5", "0x1", "1 ", "", "1e999"}) {
+        INFO("'" << text << "'");
+        REQUIRE_THROWS(parse({"--timeout", text}));
+        REQUIRE_THROWS(parse({"--generator-timeout", text}));
+    }
+}
+
 TEST_CASE("CLI parses verbosity levels") {
     const char *default_args[] = {"sat_synth_cpp", "--dataset", "adder"};
     CliOptions default_options =

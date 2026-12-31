@@ -190,6 +190,18 @@ With `--lut3`, an instruction may also be a lookup table, `T0: LUT3(0x96, I0, I1
 The solver looks for a Program within the Instruction budget, which `--budget` overrides.
 
 - **Examples.** Up to 128 Examples go to the solver all at once. With more, it starts from 64 (`--cegis-initial-size`) and gets others only as Counterexamples to the Programs that it proposes, since the time and memory to encode an Example add up and few of them decide. `--cegis` asks for that with any number of Examples, `--cegis=false` or `--do-all` for all of them at once, and `--batch-size` for all of them in batches.
+- **Time.** `--timeout SECONDS` ends the search undecided, as does Ctrl-C while the solver runs. The limit does not cover post-processing and the final verification. In post-processing, Ctrl-C while the solver runs ends it with the best Program so far.
+
+The exit status tells the outcomes apart:
+
+| Status | Outcome |
+| --- | --- |
+| 0 | A Program was found and is correct on every Example. |
+| 1 | There is no such Program within the Instruction budget. With `--assume`, there is none that has the assumed Instructions and Outputs, so a complete Program that was assumed is wrong. |
+| 2 | An error, such as in the options or in the Dataset, or when the output cannot be written; also if the Program that was found turns out to be wrong, which would be a bug. |
+| 3 | Undecided: the search was cut short. |
+
+A Program appears on stdout only with status 0.
 
 ### Assumptions and logs
 

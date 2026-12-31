@@ -618,6 +618,9 @@ void emit_program_blif(std::ostream &out, const Program &program, int num_inputs
 }
 
 void export_dataset_blif(std::ostream &out, std::span<const Example> examples, int num_inputs, int num_outputs) {
+    if (std::ranges::any_of(examples, [](const Example &example) { return example.output_dont_care.any(); })) {
+        throw std::runtime_error("Cannot export BLIF with don't-care outputs");
+    }
     emit_blif_header(out, "dataset", num_inputs, static_cast<std::size_t>(num_outputs));
 
     for (int out_idx = 0; out_idx < num_outputs; ++out_idx) {
@@ -627,11 +630,7 @@ void export_dataset_blif(std::ostream &out, std::span<const Example> examples, i
         }
         out << " OUT" << out_idx << "\n";
         for (const auto &example : examples) {
-            const auto output = example.output(static_cast<std::size_t>(out_idx));
-            if (!output.has_value()) {
-                throw std::runtime_error("Cannot export BLIF with don't-care outputs");
-            }
-            if (*output) {
+            if (example.output_values[static_cast<std::size_t>(out_idx)]) {
                 for (int input_idx = 0; input_idx < num_inputs; ++input_idx) {
                     out << (example.input(static_cast<std::size_t>(input_idx)) ? '1' : '0');
                 }

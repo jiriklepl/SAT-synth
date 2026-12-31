@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <exception>
@@ -21,19 +22,16 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 namespace {
-
-// Exit codes of `run_cli`.
-constexpr int kExitSuccess = 0;
-constexpr int kExitNoProgram = 1;  // unsatisfiable, undecided, or a program that failed verification
-constexpr int kExitError = 2;
 
 [[noreturn]] void usage_error(const std::string &message) {
     throw std::runtime_error(message);
@@ -47,6 +45,18 @@ std::size_t count_option(const cxxopts::ParseResult &parsed, const std::string &
                                  : std::format("--{} must be at least {}", name, minimum));
     }
     return static_cast<std::size_t>(value);
+}
+
+// The value of the option `name`, a number of seconds. The number has to be all of the text, so that `1m` is not taken
+// for one second.
+double seconds_option(const cxxopts::ParseResult &parsed, const std::string &name) {
+    const std::string &text = parsed[name].as<std::string>();
+    double value = 0.0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size() || !(value >= 0.0)) {
+        usage_error(std::format("--{} must be a non-negative number of seconds: {}", name, text));
+    }
+    return value;
 }
 
 std::vector<PostProcessScorePhase> parse_post_process_score(std::string_view value) {
@@ -114,7 +124,7 @@ cxxopts::Options make_options() {
         ("post-process-replace-patience", "Replacement candidates per instruction; 0 means unlimited", count(defaults.post_process_replace_patience))
         ("post-process-resynthesis-max-instructions", resynthesis_window_help, cxxopts::value<int>())
         ("post-process-resynthesis-patience", "Maximum resynthesized windows per beam state; 0 means unlimited", count(defaults.post_process_resynthesis_patience))
-        ("generator-timeout", "Maximum seconds spent in each post-process candidate generator; 0 means unlimited", cxxopts::value<double>()->default_value("0"))
+        ("generator-timeout", "Maximum seconds spent in each post-process candidate generator; 0 means unlimited", cxxopts::value<std::string>()->default_value("0"))
         ("budget", "Override the dataset's instruction budget", cxxopts::value<int>())
         ("solver", solver_help, cxxopts::value<std::string>()->default_value(defaults.solver))
         ("encode-boolean", "Enable boolean source/output selection encoding")
@@ -128,6 +138,7 @@ cxxopts::Options make_options() {
         ("cegis", cegis_help)
         ("cegis-initial-size", "Initial number of examples for counterexample-guided solving", size(defaults.cegis_initial_size))
         ("cegis-counterexamples", "Maximum counterexamples to add per CEGIS iteration", size(defaults.cegis_counterexamples))
+        ("timeout", "Maximum seconds for the search for a program, which then ends undecided; 0 means unlimited", cxxopts::value<std::string>()->default_value("0"))
         ("max-materialized-examples", "Largest quantified dataset to unroll into explicit examples; bigger domains are solved symbolically with CEGIS", cxxopts::value<std::size_t>())
         ("no-shuffle", "Disable shuffling of examples")
         ("seed", "Seed for shuffling examples", cxxopts::value<unsigned>()->default_value(std::to_string(defaults.seed)))
@@ -186,6 +197,7 @@ SolveOptions make_solve_options(const CliOptions &cli, const Logger &logger) {
         .cegis = cli.cegis,
         .cegis_initial_size = cli.cegis_initial_size,
         .cegis_counterexamples = cli.cegis_counterexamples,
+        .timeout_seconds = cli.timeout > 0.0 ? std::optional(cli.timeout) : std::nullopt,
         .postprocess =
             {
                 .enabled = cli.post_process,
@@ -257,15 +269,22 @@ Assumptions load_assumptions(const CliOptions &cli, const Dataset &dataset, std:
     }
 
     const ProgramShape shape = make_program_shape(dataset, cli.lut3);
-    if (cli.assume_path == "-") {
-        return parse_assumptions(in, shape);
-    }
+    // Without assumptions, the solver would look for a program of its own, which does not say anything about the one
+    // that was meant to be assumed.
+    const auto parse = [&shape](std::istream &input, std::string_view name) {
+        Assumptions assumptions = parse_assumptions(input, shape);
+        if (assumptions.instructions.empty() && assumptions.outputs.empty()) {
+            throw std::runtime_error(std::format("Nothing is assumed in {}", name));
+        }
+        return assumptions;
+    };
+    if (cli.assume_path == "-") return parse(in, "the standard input");
 
     std::ifstream file(cli.assume_path);
     if (!file) {
         throw std::runtime_error(std::format("Assume file not found: {}", cli.assume_path));
     }
-    return parse_assumptions(file, shape);
+    return parse(file, cli.assume_path);
 }
 
 }  // namespace
@@ -308,6 +327,7 @@ CliOptions parse_args(int argc, char **argv) {
     if (parsed.contains("cegis")) options.cegis = flag("cegis");
     options.cegis_initial_size = parsed["cegis-initial-size"].as<std::size_t>();
     options.cegis_counterexamples = parsed["cegis-counterexamples"].as<std::size_t>();
+    options.timeout = seconds_option(parsed, "timeout");
     if (parsed.contains("max-materialized-examples")) {
         options.max_materialized_examples = parsed["max-materialized-examples"].as<std::size_t>();
     }
@@ -349,12 +369,39 @@ CliOptions parse_args(int argc, char **argv) {
         options.post_process_resynthesis_max_instructions = kDefaultLutResynthesisMaxInstructions;
     }
     options.post_process_resynthesis_patience = count_option(parsed, "post-process-resynthesis-patience");
-    options.generator_timeout = parsed["generator-timeout"].as<double>();
-    if (options.generator_timeout < 0.0) usage_error("--generator-timeout must be non-negative");
+    options.generator_timeout = seconds_option(parsed, "generator-timeout");
     return options;
 }
 
-int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ostream &err) {
+int report_result(const SolveResult &result, const Dataset &dataset, const CliOptions &cli, const Logger &logger,
+                  std::ostream &out, std::ostream &err) {
+    const auto print_program = [&](std::ostream &to) {
+        if (cli.output_blif) {
+            emit_program_blif(to, *result.program, dataset.num_inputs);
+        } else {
+            emit_program(to, *result.program, dataset.num_inputs,
+                         cli.lut3_expressions ? LutTableStyle::Expression : LutTableStyle::Byte);
+        }
+    };
+    if (result.status == SolveStatus::VerificationFailed) {
+        // Not on `out`, where the next tool would take it for a solution.
+        err << "internal error: the program that was found is wrong on " << result.mismatch_count << " examples\n";
+        if (result.program.has_value()) print_program(err);
+        return kExitError;
+    }
+    if (result.program.has_value()) print_program(out);
+    const auto finish = [&](std::string_view outcome, int code) {
+        logger.log(log_level::kResult, "{} in {} seconds", outcome, result.elapsed_seconds);
+        return code;
+    };
+    if (result.status == SolveStatus::Sat) return finish("SAT", kExitSuccess);
+    if (result.status == SolveStatus::Unsat) return finish("UNSAT", kExitNoProgram);
+    return finish("UNKNOWN", kExitUndecided);
+}
+
+namespace {
+
+int run(int argc, char **argv, std::istream &in, std::ostream &out, std::ostream &err) {
     try {
         const CliOptions cli = parse_args(argc, argv);
         if (cli.help) {
@@ -411,25 +458,18 @@ int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ost
         logger.log(log_level::kResult, "Built program structure for an instruction budget of {}",
                    dataset.instruction_budget);
         const SolveResult result = solve_dataset(dataset, solve_options);
-        if (result.program.has_value()) {
-            if (cli.output_blif) {
-                emit_program_blif(out, *result.program, dataset.num_inputs);
-            } else {
-                emit_program(out, *result.program, dataset.num_inputs,
-                             cli.lut3_expressions ? LutTableStyle::Expression : LutTableStyle::Byte);
-            }
-        }
-        if (result.status == SolveStatus::VerificationFailed) {
-            err << "Total mismatches: " << result.mismatch_count << "\n";
-            return exit_with_profile(kExitNoProgram);
-        }
-        const std::string_view outcome = result.status == SolveStatus::Sat     ? "SAT"
-                                         : result.status == SolveStatus::Unsat ? "UNSAT"
-                                                                               : "UNKNOWN";
-        logger.log(log_level::kResult, "{} in {} seconds", outcome, result.elapsed_seconds);
-        return exit_with_profile(result.status == SolveStatus::Sat ? kExitSuccess : kExitNoProgram);
+        return exit_with_profile(report_result(result, dataset, cli, logger, out, err));
     } catch (const std::exception &exc) {
         err << exc.what() << "\n";
         return kExitError;
     }
+}
+
+}  // namespace
+
+int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ostream &err) {
+    const int code = run(argc, argv, in, out, err);
+    if (code == kExitError || out.flush()) return code;
+    err << "cannot write to the standard output\n";
+    return kExitError;
 }

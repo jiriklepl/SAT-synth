@@ -1,5 +1,6 @@
 #pragma once
 
+#include "datasets.hpp"
 #include "logging.hpp"
 #include "postprocess.hpp"
 #include "program.hpp"
@@ -12,6 +13,12 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+// Exit codes of `run_cli`.
+constexpr int kExitSuccess = 0;
+constexpr int kExitNoProgram = 1;  // proven: no program within the budget, and with the assumptions, is correct
+constexpr int kExitError = 2;      // also if a program was found but turned out to be wrong, which is a bug
+constexpr int kExitUndecided = 3;  // the search was cut short, by --timeout or an interrupt
 
 struct CliOptions {
     // A dataset file if `is_dataset_file`, otherwise the name of a built-in Dataset.
@@ -31,6 +38,7 @@ struct CliOptions {
     std::optional<bool> cegis;
     std::size_t cegis_initial_size = kDefaultCegisInitialSize;
     std::size_t cegis_counterexamples = kDefaultCegisCounterexamples;
+    double timeout = 0.0;  // 0 means unlimited
     std::optional<std::size_t> max_materialized_examples;
     bool no_shuffle = false;
     unsigned seed = 0;
@@ -60,4 +68,7 @@ struct CliOptions {
 bool is_dataset_file(std::string_view dataset);
 void print_usage(std::ostream &out);
 CliOptions parse_args(int argc, char **argv);
+// Writes the program of `result` to `out` and the outcome to the log or to `err`; returns the exit code.
+int report_result(const SolveResult &result, const Dataset &dataset, const CliOptions &cli, const Logger &logger,
+                  std::ostream &out, std::ostream &err);
 int run_cli(int argc, char **argv, std::istream &in, std::ostream &out, std::ostream &err);

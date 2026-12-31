@@ -9,6 +9,7 @@
 #include <z3++.h>
 
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,3 +36,11 @@ Program extract_program(z3::context &ctx, const z3::model &model, const ProgramS
 z3::tactic bit_blast_tactic(z3::context &ctx, const char *simplifier, const char *backend);
 // `solver_choice` is one of the `kSolver...` names of program.hpp.
 z3::solver make_solver(z3::context &ctx, std::string_view solver_choice = kDefaultSolver);
+
+// Whether Ctrl-C ended the last check of `solver`, and not a limit.
+bool was_interrupted(const z3::solver &solver);
+
+// Thrown when Ctrl-C ends a query of post-processing, which then stops with the best Program so far.
+struct Interrupted : std::runtime_error {
+    Interrupted() : std::runtime_error("interrupted") {}
+};
