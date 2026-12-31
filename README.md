@@ -31,13 +31,13 @@ cmake --build --preset release -j
 ./build/release/sat_synth_cpp --dataset adder --cegis
 
 # Solve incrementally with batches of 16 examples
-./build/release/sat_synth_cpp --dataset gol --batch-size 16
+./build/release/sat_synth_cpp --dataset gol1 --batch-size 16
 
 # Use a custom Dataset and override its Instruction budget
 ./build/release/sat_synth_cpp --dataset path/to/dataset.json --budget 12
 
 # Shorten the synthesized program by local search (see cpp/README.md, "Post-processing")
-./build/release/sat_synth_cpp --dataset gol --post-process
+./build/release/sat_synth_cpp --dataset gol1 --post-process
 
 # Run native Catch2 unit & integration tests
 ctest --test-dir build/release --output-on-failure
