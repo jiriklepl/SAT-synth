@@ -13,7 +13,7 @@
 | `gol2` | LUT3 | 4 | 4 | **minimal** |
 | `gol` with `alive = 0` and `right < 2` | gates | 6 | 6 | **minimal** |
 
-`gol` and `life-compressed` are the same partial function: seven inputs, 96 Examples, and identical Examples in their `--dump-dataset` output. The best known programs are in [`results/`](results/): [`gol-gates-14.txt`](results/gol-gates-14.txt), [`gol-lut3-6.txt`](results/gol-lut3-6.txt) and [`gol-alive0-gates-9.txt`](results/gol-alive0-gates-9.txt). Gates are AND, OR and XOR over two of {constant 1, inputs, earlier instructions}, so a NOT costs a gate. A LUT3 is any function of three sources, so constants and complements are free.
+`gol` and `life-compressed` are the same partial function: seven inputs, 96 Examples, and identical Examples in their `--dump-dataset` output. The best known programs are in [`results/`](results/): [`gol-gates-14.txt`](results/gol-gates-14.txt) and [`gol-gates-14.exhaust.txt`](results/gol-gates-14.exhaust.txt), [`gol-lut3-6.txt`](results/gol-lut3-6.txt) and [`gol-alive0-gates-9.txt`](results/gol-alive0-gates-9.txt). Gates are AND, OR and XOR over two of {constant 1, inputs, earlier instructions}, so a NOT costs a gate. A LUT3 is any function of three sources, so constants and complements are free.
 
 "Proven" here means that every shorter Length was refuted: by the exhaustive search for `gol` with gates, by a SAT solver's UNSAT answer for the tables, and by both for `[sum = 3]` and `gol2` with gates. There is no proof object. For the SAT solver the claim rests on three things:
 
@@ -26,9 +26,22 @@ For the exhaustive search it rests on [the argument below](#exhaustive-search-ga
 1. **An enumeration without any pruning.** On 244 random partial functions of three and four inputs, 154 of them with symmetries, both find the same sets of gate functions at every Length up to the minimum. For `[sum = 3]` and `gol2`, the sets found with and without the use of symmetries agree.
 2. **The CNF encoder with a SAT solver.** Both find the same minimum on 90 random partial functions of four to six inputs.
 3. **A second run.** Two complete runs for 13 gates, on different machines, kept the same number of sets for every number of gates.
-4. **Known Programs for `gol` itself.** A full adder of 5 gates, an OR and one of the 924 minimal Programs for `gol2` make a Program of 14 gates. With all pruning in force for 14 gates, the search finds each of 4,000 such Programs among its own gate functions.
+4. **Known Programs for `gol` itself.** A full adder of 5 gates, an OR and one of the 924 minimal Programs for `gol2` make a Program of 14 gates. With all pruning in force for 14 gates, the search finds each of 4,000 such Programs among its own gate functions. And run for 14 gates, it ends with a Program that is correct on all 96 Examples ([`gol-gates-14.exhaust.txt`](results/gol-gates-14.exhaust.txt)) and is not one of these, as it never computes the carry of the full adder.
 
 The validation also fails, as it should, for each of five deliberate mistakes in the search that were tried.
+
+### A Program of 14 gates
+
+The Program that the exhaustive search found, [`gol-gates-14.exhaust.txt`](results/gol-gates-14.exhaust.txt), can be read. Let `carry` be the majority of the low bits of `left`, `center` and `right`. The sum of the three has a low bit, and four bits that count 2 each: the three high bits and `carry`. The cell lives on or is born if the sum is 3, or 2 with a live cell, that is, if exactly one of those four bits is 1, and the low bit or `alive` is.
+
+| Gates | Compute |
+|---|---|
+| `T1`, `T5` | the low bit of the sum |
+| `T7` | the low bit or `alive` |
+| `T0`, `T3`, `T6`, `T8` | the high bit of `left` XOR `carry`. A majority is `a ^ ((a ^ b) & (a ^ c))`; here `a ^` is joined with the XOR of the high bit in `T0`, so no gate holds `carry` itself. |
+| `T4`, `T10` | the parity of the four bits: one or three of them are 1 |
+| `T2`, `T9`, `T11` | if the parity is 1: whether one of the four bits is 1, and not three. `T9` is 0 where the high bits of `left` and `center` and `carry` are all equal. Where they are, a single 1 has to be the high bit of `right`; where they are not, one of them is the single 1 if that bit is 0. |
+| `T12`, `T13` | the AND of `T7`, `T10` and `T11` |
 
 ## What is open
 
@@ -74,7 +87,7 @@ The normal form does not depend on the order (padding uses inputs only), so the 
 
 **Corollary.** Write `C(f)` for the least number of gates of a Program for `f`, its circuit complexity (the literature calls a Program a circuit). If `f` depends on `x` and `f0` is not 0 on all its Examples, then `C(f) ≥ C(f0) + 1`, since some gate must read `x`.
 
-For `gol` and `x = alive`, `f0` is `[sum = 3]` on 48 Examples, so `C(gol) ≥ C([sum = 3]) + 1 = 10`. The lemma cannot give more, because `[sum = 3]` has a Program of 9 gates ([`results/gol-alive0-gates-9.txt`](results/gol-alive0-gates-9.txt)). The known Program for `gol` does not come close to it: in [`results/gol-gates-14.txt`](results/gol-gates-14.txt) only `T10: OR(I6, T5)` reads `alive`, and replacing `T10` by `T5` leaves 13 gates for `[sum = 3]` ([`results/gol-alive0-gates-13.txt`](results/gol-alive0-gates-13.txt)), four more than it needs.
+For `gol` and `x = alive`, `f0` is `[sum = 3]` on 48 Examples, so `C(gol) ≥ C([sum = 3]) + 1 = 10`. The lemma cannot give more, because `[sum = 3]` has a Program of 9 gates ([`results/gol-alive0-gates-9.txt`](results/gol-alive0-gates-9.txt)). The known Programs for `gol` do not come close to it: a single gate reads `alive`, in [`results/gol-gates-14.txt`](results/gol-gates-14.txt) it is `T10: OR(I6, T5)`, and replacing `T10` by `T5` leaves 13 gates for `[sum = 3]` ([`results/gol-alive0-gates-13.txt`](results/gol-alive0-gates-13.txt)), four more than it needs.
 
 The other inputs give more. These are the least numbers of gates for `gol` with one input fixed, from the exhaustive search:
 
@@ -86,7 +99,7 @@ The other inputs give more. These are the least numbers of gates for `gol` with 
 | high bit of `center` | 11 | 7 |
 | `alive` | 9 | 11 |
 
-So `C(gol) ≥ 11 + 1 = 12` has a short proof: the lemma, and the refutation of 10 gates for `gol` with `center < 2` ([`results/gol-center1-gates.exhaust.tsv`](results/gol-center1-gates.exhaust.tsv)), a search that keeps 1.3 million sets of functions instead of the 10.7 million for a direct refutation of 11 gates. The lemma counts only one gate for the fixed input. The known Program of 14 gates loses 3 when the high bit of `center` is fixed to 0, so a proof along these lines that 14 are minimal would have to find 3 gates for some input in every Program.
+So `C(gol) ≥ 11 + 1 = 12` has a short proof: the lemma, and the refutation of 10 gates for `gol` with `center < 2` ([`results/gol-center1-gates.exhaust.tsv`](results/gol-center1-gates.exhaust.tsv)), a search that keeps 1.3 million sets of functions instead of the 10.7 million for a direct refutation of 11 gates. The lemma counts only one gate for the fixed input. A proof along these lines that 14 are minimal would have to find an input with 11 in the first column that costs a Program 3 gates when it is fixed to 0. [`gol-gates-14.txt`](results/gol-gates-14.txt) has three such inputs, among them the high bit of `center`. But [`gol-gates-14.exhaust.txt`](results/gol-gates-14.exhaust.txt) has none: each of the four costs it 2 gates at most, even if gates that become equal are merged. So this does not hold for every Program for `gol`, and a proof would have to use that a Program has only 13 gates.
 
 The lemma does not hold for `x = 1` (an XOR becomes a NOT, which is a gate), and it has no counterpart for tables.
 
@@ -265,6 +278,6 @@ The timings in the first three items are single earlier runs on the unsplit inst
 - **Dropping or adding constraints.** 7 gates for `[sum = 3]`, one z3 run each: all constraints 385 s, without `distinct2` 513 s, without `distinct` and `distinct2` 303 s, without `reapply` 483 s, only `used` and `order` 401 s. With `count`: 6 gates 13 s instead of 38 s, but 7 gates for `gol2` more than 300 s instead of 225 s.
 - **Another solver.** CryptoMiniSat took 737 s on the same 7-gate instance.
 - **Fewer Examples.** 32 of the 48 Examples: 404 s with one sample, satisfiable with another; 24 and 16 Examples were satisfiable.
-- **`gol1` and `gol2`.** Their minima (6 and 8) show that 14 is the least number of gates among Programs that compute exactly the two intermediate outputs of that decomposition. They say nothing about other Programs, and [`results/gol-gates-14.txt`](results/gol-gates-14.txt) is one: it never computes the carry of the low bits. `gol2` is `gol` with inputs substituted (left-low = right-low = carry, center-low = 0), which with the lemma gives `C(gol) ≥ 8 + 1`, weaker than the bound above.
+- **`gol1` and `gol2`.** Their minima (6 and 8) show that 14 is the least number of gates among Programs that compute exactly the two intermediate outputs of that decomposition. They say nothing about other Programs, and both Programs of 14 gates in [`results/`](results/) are such: they never compute the carry of the low bits. `gol2` is `gol` with inputs substituted (left-low = right-low = carry, center-low = 0), which with the lemma gives `C(gol) ≥ 8 + 1`, weaker than the bound above.
 - **Fixing a second input.** `gol` with `alive = 0` and the high bit of `right` fixed to 0 keeps a 12-gate Program from the 14-gate one, so a refutation of 11 gates for it would have settled 14 for `gol`. Its minimum is 6 gates ([`results/gol-alive0-right1-gates.z3.txt`](results/gol-alive0-right1-gates.z3.txt)), so this route gives only `C(gol) ≥ 6 + 2`.
 - **`sat_synth_cpp` itself.** On `gol` with `--do-all --no-shuffle`, it refuted 6 gates in 17 s and 4 LUT3 in 107 s with `--force-ordered --force-useful`, which was the fastest of the four flag combinations at both lengths (without flags: 40 s and 181 s). With both flags it gave no verdict for 5 LUT3 in 10 hours, nor for 8, 9 or 10 gates in 25 minutes each. The 5-LUT3 refutation above took 43 minutes of solver time.
