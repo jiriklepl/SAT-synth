@@ -196,7 +196,7 @@ TEST_CASE("CLI exit codes tell a program, a proof that there is none, an error a
     const CliRunResult undecided = invoke_cli_args(hard);
     REQUIRE(undecided.returncode == kExitUndecided);
     REQUIRE(undecided.stdout_text.empty());
-    REQUIRE(undecided.stderr_text.contains("UNKNOWN in "));
+    REQUIRE(undecided.stderr_text.contains("The solver gave up: timeout\nUNKNOWN in "));
     std::vector<std::string> quiet = hard;
     quiet.emplace_back("--quiet");
     REQUIRE(invoke_cli_args(quiet).returncode == kExitUndecided);
@@ -222,6 +222,7 @@ TEST_CASE("Ctrl-C ends the search undecided, and post-processing with the best p
     const CliRunResult search = interrupted([] { return invoke_cli_args({"--dataset", "gol2", "--budget", "7"}); });
     REQUIRE(search.returncode == kExitUndecided);
     REQUIRE(search.stdout_text.empty());
+    REQUIRE(search.stderr_text.contains("The solver gave up: interrupted from keyboard"));
 
     // The window of all 8 gates, which are minimal, keeps the solver busy for a long time.
     const std::string minimal =

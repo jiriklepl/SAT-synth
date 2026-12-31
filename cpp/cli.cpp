@@ -353,6 +353,9 @@ CliOptions parse_args(int argc, char **argv) {
     if (options.cegis == true && options.do_all) {
         usage_error("--cegis and --do-all are mutually exclusive");
     }
+    if (options.cegis == true && options.batch_size.has_value()) {
+        usage_error("--cegis and --batch-size are mutually exclusive");
+    }
     if (options.cegis == true && (options.make_smt2 || options.make_dimacs)) {
         usage_error("--cegis cannot be combined with --make-smt2 or --make-dimacs");
     }

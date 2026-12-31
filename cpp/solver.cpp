@@ -83,6 +83,7 @@ z3::check_result timed_check(z3::solver &solver, const Deadline &deadline, Profi
     }
     log(logger, log_level::kTrace, "{} solver check returned {} in {} seconds", context, check_result_name(result),
         seconds);
+    if (result == z3::unknown) log(logger, log_level::kResult, "The solver gave up: {}", solver.reason_unknown());
     return result;
 }
 
@@ -311,6 +312,7 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
     if (!dataset.fully_materialized) {
         if (options.do_all) require_materialized(dataset, "--do-all");
         if (options.cegis == false) require_materialized(dataset, "--cegis=false");
+        if (options.batch_size.has_value()) require_materialized(dataset, "--batch-size");
         if (!dataset.quantified)
             throw std::runtime_error("the dataset is not materialized and has no quantified specification");
         verifier = std::make_unique<SymbolicVerifier>(dataset.quantified);

@@ -182,6 +182,9 @@ TEST_CASE("CLI validation rejects invalid combinations and counts") {
     REQUIRE_THROWS(
         parse_args(static_cast<int>(std::size(zero_counterexamples)), const_cast<char **>(zero_counterexamples)));
 
+    REQUIRE_THROWS(parse({"--cegis", "--do-all"}));
+    REQUIRE_THROWS(parse({"--cegis", "--batch-size", "4"}));
+
     const char *cegis_smt2[] = {"sat_synth_cpp", "--dataset", "adder", "--cegis", "--make-smt2"};
     REQUIRE_THROWS(parse_args(static_cast<int>(std::size(cegis_smt2)), const_cast<char **>(cegis_smt2)));
 

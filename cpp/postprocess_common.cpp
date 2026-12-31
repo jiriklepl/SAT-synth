@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <exception>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -79,7 +80,8 @@ std::optional<int> GeneratorRun::remaining_timeout_ms() {
         record_timeout();
         return 0;
     }
-    return std::max(1, static_cast<int>(remaining * kMillisecondsPerSecond));
+    constexpr double kLongest = std::numeric_limits<int>::max();
+    return std::max(1, static_cast<int>(std::min(remaining * kMillisecondsPerSecond, kLongest)));
 }
 
 void GeneratorRun::consider() {

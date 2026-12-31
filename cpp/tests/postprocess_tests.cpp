@@ -176,6 +176,19 @@ TEST_CASE("canonicalization leaves out an AND or OR of a source with itself") {
     require_canonical(canonical, 2);
 }
 
+TEST_CASE("a very long time limit of a generator is not taken for a short one") {
+    GeneratorHarness harness(2, 1);
+    harness.examples = all_examples(2, [](const std::vector<int> &inputs) { return (inputs[0] & inputs[1]) != 0; });
+    static std::optional<int> remaining;  // The harness takes a plain function.
+    const auto look = [](GeneratorContext &, GeneratorRun &run) { remaining = run.remaining_timeout_ms(); };
+    const Program program{{Instruction{kOpAnd, 1, 2}}, {3}};
+    for (const double seconds : {1e3, 1e9, 1e300}) {
+        harness.options.generator_timeout_seconds = seconds;
+        harness.run(PostProcessGenerator::Resynthesis, look, program);
+        REQUIRE(remaining > 900'000);
+    }
+}
+
 TEST_CASE("post-process canonicalizes result without requiring a score improvement") {
     const Program program{
         {Instruction{kOpOr, 2, 1}, Instruction{kOpAnd, 2, 1}, Instruction{kOpXor, 3, 4}},

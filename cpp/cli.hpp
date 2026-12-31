@@ -18,7 +18,7 @@
 constexpr int kExitSuccess = 0;
 constexpr int kExitNoProgram = 1;  // proven: no program within the budget, and with the assumptions, is correct
 constexpr int kExitError = 2;      // also if a program was found but turned out to be wrong, which is a bug
-constexpr int kExitUndecided = 3;  // the search was cut short, by --timeout or an interrupt
+constexpr int kExitUndecided = 3;  // the search was cut short, by --timeout, an interrupt or a lack of memory
 
 struct CliOptions {
     // A dataset file if `is_dataset_file`, otherwise the name of a built-in Dataset.

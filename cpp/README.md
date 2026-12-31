@@ -189,7 +189,7 @@ With `--lut3`, an instruction may also be a lookup table, `T0: LUT3(0x96, I0, I1
 
 The solver looks for a Program within the Instruction budget, which `--budget` overrides.
 
-- **Examples.** Up to 128 Examples go to the solver all at once. With more, it starts from 64 (`--cegis-initial-size`) and gets others only as Counterexamples to the Programs that it proposes, since the time and memory to encode an Example add up and few of them decide. `--cegis` asks for that with any number of Examples, `--cegis=false` or `--do-all` for all of them at once, and `--batch-size` for all of them in batches.
+- **Examples.** Up to 128 Examples go to the solver all at once. With more, it starts from 64 (`--cegis-initial-size`) and gets others only as Counterexamples to the Programs that it proposes, since the time and memory to encode an Example add up and few of them decide. `--cegis` asks for that with any number of Examples. If the Dataset is Materialized, `--cegis=false` or `--do-all` asks for all of them at once, and `--batch-size` for all of them in batches.
 - **Constraints.** Among the Programs that differ only in the order of independent Instructions, the solver considers a single one, and it leaves out Programs with an Instruction that nothing reads. Neither changes whether there is a Program: a shorter one still counts, because it can be made longer. With Gates, the constraints halve the time that it takes to find out that there is none. A Program that exists turns up a little sooner on average, though a single search can also take much longer. With them, a Program of Gates that is found is as long as the budget, so lower `--budget` or add `--post-process` to get a short one. `--force-ordered=false` and `--force-useful=false` turn them off, and `--assume` does as well, because the assumed Instructions may be in another order or unread. `--make-smt2` and `--make-dimacs` export the constraints that are on. The windows of [post-processing](#candidate-generators) always have both.
 - **Time.** `--timeout SECONDS` ends the search undecided, as does Ctrl-C while the solver runs. The limit does not cover post-processing and the final verification. In post-processing, Ctrl-C while the solver runs ends it with the best Program so far.
 
@@ -200,7 +200,7 @@ The exit status tells the outcomes apart:
 | 0 | A Program was found and is correct on every Example. |
 | 1 | There is no such Program within the Instruction budget. With `--assume`, there is none that has the assumed Instructions and Outputs, so a complete Program that was assumed is wrong. |
 | 2 | An error, such as in the options or in the Dataset, or when the output cannot be written; also if the Program that was found turns out to be wrong, which would be a bug. |
-| 3 | Undecided: the search was cut short. |
+| 3 | Undecided: the search was cut short, by `--timeout`, by Ctrl-C or by a lack of memory. |
 
 A Program appears on stdout only with status 0.
 
