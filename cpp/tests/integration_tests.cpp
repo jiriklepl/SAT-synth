@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -174,7 +175,8 @@ TEST_CASE("CLI solves with encoding flags") {
          }},
     };
     assert_cli_solves(dataset, {"--force-ordered"});
-    assert_cli_solves(dataset, {"--force-useful"});
+    assert_cli_solves(dataset, {"--force-ordered=false"});
+    assert_cli_solves(dataset, {"--force-useful=false"});
     assert_cli_solves(dataset, {"--encode-boolean"});
     assert_cli_solves(dataset, {"--balanced-select"});
 }
@@ -256,6 +258,22 @@ TEST_CASE("Ctrl-C ends the search undecided, and post-processing with the best p
     REQUIRE(interrupted([&] { return post_process_program(program, hard.examples, 1, 1, options); }) == program);
     REQUIRE(log.str().contains("Post-processing was interrupted"));
     static_cast<void>(std::signal(SIGINT, previous));
+}
+
+TEST_CASE("CLI turns the constraints on order and use off") {
+    const auto constraints = [](std::vector<std::string> args) {
+        args.insert(args.begin(), {"--dataset", "adder", "--profile"});
+        const CliRunResult res = invoke_cli_args(args);
+        REQUIRE(res.returncode == kExitSuccess);
+        std::smatch match;
+        REQUIRE(std::regex_search(res.stderr_text, match, std::regex("PROFILE structure_constraints=(\\d+)")));
+        return std::stoi(match[1]);
+    };
+    const int both = constraints({});
+    REQUIRE(constraints({"--force-ordered=false"}) < both);
+    REQUIRE(constraints({"--force-useful=false"}) < both);
+    REQUIRE(constraints({"--force-ordered=false", "--force-useful=false"}) <
+            std::min(constraints({"--force-ordered=false"}), constraints({"--force-useful=false"})));
 }
 
 TEST_CASE("CLI fails if the output cannot be written") {

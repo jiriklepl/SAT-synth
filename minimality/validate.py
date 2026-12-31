@@ -65,9 +65,12 @@ def minimum_by_sat_synth(binary, table, lut3, limit, workdir):
     dataset = workdir / "f.json"
     write_dataset(dataset, table)
     for m in range(limit + 1):
-        command = [binary, "--dataset", str(dataset), "--budget", str(m), "--do-all", "--quiet"]
-        if subprocess.run(command + (["--lut3"] if lut3 else []), capture_output=True, check=False).returncode == 0:
+        command = [binary, "--dataset", str(dataset), "--budget", str(m), "--do-all", "--quiet",
+                   "--force-ordered=false", "--force-useful=false"]
+        result = subprocess.run(command + (["--lut3"] if lut3 else []), capture_output=True, text=True, check=False)
+        if result.returncode == 0:
             return m
+        assert result.returncode == 1, f"no verdict from sat_synth_cpp: {result.stderr}"
     return None
 
 

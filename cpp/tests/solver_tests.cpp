@@ -6,6 +6,7 @@
 
 #include <cstddef>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -293,6 +294,54 @@ TEST_CASE("solver finds a program with assumed instructions that are out of orde
     // Here it can, and T1 is left unread.
     options.assumptions.outputs = {{0, 3}};
     REQUIRE(solve_dataset(xor_dataset(2), options).status == SolveStatus::Sat);
+}
+
+TEST_CASE("the constraints on order and use are the default and keep every budget above the minimum") {
+    REQUIRE(SolveOptions{}.encoding.force_ordered);
+    REQUIRE(SolveOptions{}.encoding.force_useful);
+    for (const bool lut3 : {false, true}) {
+        SolveOptions options;
+        options.lut3 = lut3;
+        for (int budget = 0; budget <= 5; ++budget) {
+            INFO("budget " << budget << (lut3 ? " tables" : " gates"));
+            REQUIRE(solve_dataset(xor_dataset(budget), options).status ==
+                    (budget == 0 ? SolveStatus::Unsat : SolveStatus::Sat));
+            // An input as output needs no instruction, and a constant one neither.
+            Dataset trivial = wide_identity_dataset();
+            trivial.instruction_budget = budget;
+            REQUIRE(solve_dataset(trivial, options).status == SolveStatus::Sat);
+            for (Example &example : trivial.examples) example.output_values.set();
+            REQUIRE(solve_dataset(trivial, options).status == SolveStatus::Sat);
+            // Two outputs, one of which needs an instruction
+            Dataset pair = xor_dataset(budget);
+            pair.num_outputs = 2;
+            for (Example &example : pair.examples) example.push_output(example.inputs[0]);
+            REQUIRE(solve_dataset(pair, options).status == (budget == 0 ? SolveStatus::Unsat : SolveStatus::Sat));
+        }
+    }
+}
+
+TEST_CASE("the constraints on order and use reach the solver unless they are turned off") {
+    const auto constraints = [](SolveOptions options) {
+        ProfileData profile;
+        options.profile = &profile;
+        REQUIRE(solve_dataset(xor_dataset(3), options).status == SolveStatus::Sat);
+        return profile.structure_constraints;
+    };
+    SolveOptions neither;
+    neither.encoding.force_ordered = false;
+    neither.encoding.force_useful = false;
+    SolveOptions ordered = neither;
+    ordered.encoding.force_ordered = true;
+    SolveOptions useful = neither;
+    useful.encoding.force_useful = true;
+    REQUIRE(constraints(ordered) > constraints(neither));
+    REQUIRE(constraints(useful) > constraints(neither));
+    REQUIRE(constraints(SolveOptions{}) > std::max(constraints(ordered), constraints(useful)));
+
+    SolveOptions assumed;
+    assumed.assumptions.instructions = {{0, {kOpXor, 1, 2}}};
+    REQUIRE(constraints(assumed) == constraints(neither));
 }
 
 TEST_CASE("solver gets many examples as counterexamples unless told otherwise") {

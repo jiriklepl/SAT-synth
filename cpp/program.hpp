@@ -107,8 +107,11 @@ inline constexpr std::string_view kDefaultSolver = kSolverSimpleTactic;
 
 struct EncodingOptions {
     bool encode_boolean = false;
-    bool force_ordered = false;
-    bool force_useful = false;
+    // Search only programs whose instructions are in one canonical order, and in which every instruction is read. A
+    // function that has a program within the budget also has such a program, so these only shorten the search. That
+    // does not hold for programs that contain given instructions, see `SolveOptions::assumptions`.
+    bool force_ordered = true;
+    bool force_useful = true;
     bool balanced_select = false;
 };
 

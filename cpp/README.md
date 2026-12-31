@@ -190,6 +190,7 @@ With `--lut3`, an instruction may also be a lookup table, `T0: LUT3(0x96, I0, I1
 The solver looks for a Program within the Instruction budget, which `--budget` overrides.
 
 - **Examples.** Up to 128 Examples go to the solver all at once. With more, it starts from 64 (`--cegis-initial-size`) and gets others only as Counterexamples to the Programs that it proposes, since the time and memory to encode an Example add up and few of them decide. `--cegis` asks for that with any number of Examples, `--cegis=false` or `--do-all` for all of them at once, and `--batch-size` for all of them in batches.
+- **Constraints.** Among the Programs that differ only in the order of independent Instructions, the solver considers a single one, and it leaves out Programs with an Instruction that nothing reads. Neither changes whether there is a Program: a shorter one still counts, because it can be made longer. With Gates, the constraints halve the time that it takes to find out that there is none. A Program that exists turns up a little sooner on average, though a single search can also take much longer. With them, a Program of Gates that is found is as long as the budget, so lower `--budget` or add `--post-process` to get a short one. `--force-ordered=false` and `--force-useful=false` turn them off, and `--assume` does as well, because the assumed Instructions may be in another order or unread. `--make-smt2` and `--make-dimacs` export the constraints that are on. The windows of [post-processing](#candidate-generators) always have both.
 - **Time.** `--timeout SECONDS` ends the search undecided, as does Ctrl-C while the solver runs. The limit does not cover post-processing and the final verification. In post-processing, Ctrl-C while the solver runs ends it with the best Program so far.
 
 The exit status tells the outcomes apart:
@@ -304,7 +305,7 @@ A result is printed with as few lookup tables as it needs: a table that computes
 
 With `--lut3`,
 
-- the solver chooses three sources and a table for every instruction (`--force-ordered`, `--force-useful`, `--encode-boolean` and `--balanced-select` apply as they do to gates);
+- the solver chooses three sources and a table for every instruction (the [constraints](#solver-options), `--encode-boolean` and `--balanced-select` apply as they do to gates);
 - `--post-process` first rewrites the program into lookup tables, one per gate, and then shortens that. `substitution` and `output_select` work as before. `replacement` recomputes an instruction as a table over any one to three existing sources that determine its value wherever it is observable, which also merges an instruction into the instruction that reads it. `resynthesis` synthesizes windows of lookup tables, and its lower bound is halved, since a table connects three sources. Such windows are harder to decide than windows of gates, so `--post-process-resynthesis-max-instructions` defaults to 4 instead of 5;
 - a complemented source, a copy and a constant cost nothing as operands of a lookup table, so the canonical form folds them into the tables that read them. A complement stays an instruction only where an output needs it;
 - `program-length` counts lookup tables. `operator-cost` counts every table as 1 and `xor-count` counts none of them;
@@ -316,7 +317,7 @@ To shorten a Reference program into lookup tables, start from its gates:
 build/release/sat_synth_cpp --dataset gol --budget 28 --assume gol.assume --post-process --lut3
 ```
 
-This turns the 28 gates of Life over neighbor counts into 6 lookup tables in a quarter of a minute; the search among gates ends with 14 gates, which fit into 7 to 9 tables. The benchmark Programs of 24 to 73 gates take up to a minute and a half. `--post-process-resynthesis-max-instructions 3` is twenty times faster and ends one table above in about half of the cases (with 7 for Life). The result depends on the path of the search more than it does for gates, so several seeds with `--post-process-score program-length,random` pay off: on those Programs, the best of four such runs is another table shorter in five cases of eleven, though each of them runs several times longer.
+This turns the 28 gates of Life over neighbor counts into 7 lookup tables in a few seconds; the search among gates ends with 15 gates, or 14 with most seeds, which fit into 7 to 9 tables. The Reference programs of the other built-in cellular automata, except `cyclic` with its 1,397 gates, take up to a quarter of a minute. The result depends on the path of the search more than it does for gates. So `--post-process-resynthesis-max-instructions 3`, which takes two seconds at most, ends as often below the default as above it, and it pays off to keep the best of several seeds with `--post-process-score program-length,random`: ten such runs with windows of 3 end with 6 tables for Life, which is the minimum, with 14 instead of 18 for `maze` and with 7 instead of 10 for `critters`.
 
 Synthesis from scratch is slow beyond a handful of lookup tables (for a Life of seven, between 7 and more than 25 minutes, depending on the seed), so post-processing a Reference program is the way to larger programs.
 

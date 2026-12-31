@@ -1,6 +1,7 @@
 #include "cli.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 
 #include <iterator>
 #include <sstream>
@@ -115,6 +116,18 @@ TEST_CASE("CLI takes a time limit in seconds, and nothing but a number") {
         REQUIRE_THROWS(parse({"--timeout", text}));
         REQUIRE_THROWS(parse({"--generator-timeout", text}));
     }
+}
+
+TEST_CASE("CLI has the constraints on order and use on by default") {
+    REQUIRE(parse({}).force_ordered);
+    REQUIRE(parse({}).force_useful);
+    REQUIRE(parse({"--force-ordered", "--force-useful"}).force_ordered);
+    REQUIRE_FALSE(parse({"--force-ordered=false"}).force_ordered);
+    REQUIRE(parse({"--force-ordered=false"}).force_useful);
+    REQUIRE_FALSE(parse({"--force-useful=false"}).force_useful);
+    // Without `=`, `false` is an argument of its own, which must not be ignored.
+    REQUIRE_THROWS_WITH(parse({"--force-ordered", "false"}), "unexpected argument: false");
+    REQUIRE_THROWS_WITH(parse({"14"}), "unexpected argument: 14");
 }
 
 TEST_CASE("CLI parses verbosity levels") {

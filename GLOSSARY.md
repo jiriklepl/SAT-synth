@@ -41,7 +41,7 @@ The number of **Instructions** in a **Program**.
 _Avoid_: size, instructions (as a count)
 
 **Instruction budget**:
-The **Length** the solver searches at, the **Dataset**'s default unless overridden. A solution may contain unread **Instructions**, so its **Canonical form** can be shorter.
+The **Length** the solver searches at, the **Dataset**'s default unless overridden. The **Canonical form** of a solution can be shorter: it drops unread **Instructions**, which a solution can have if there are **Assumptions**, and folds copies into **Lookup tables**.
 _Avoid_: instructions (as a count)
 
 ### Examples

@@ -103,6 +103,7 @@ cxxopts::Options make_options() {
     const std::string cegis_help =
         std::format("Use counterexample-guided solving; the default for more than {} examples, =false turns it off",
                     kMaxExamplesAtOnce);
+    const auto on = [] { return cxxopts::value<bool>()->default_value("true"); };
     const std::string solver_help =
         std::format("Solver to use: {}, {}, {}", kSolverZ3, kSolverSimpleTactic, kSolverCtxSimplifyTactic);
     // clang-format off
@@ -129,8 +130,8 @@ cxxopts::Options make_options() {
         ("solver", solver_help, cxxopts::value<std::string>()->default_value(defaults.solver))
         ("encode-boolean", "Enable boolean source/output selection encoding")
         ("balanced-select", "Use balanced ITE trees for source/output selectors")
-        ("force-ordered", "Enable ordered-instruction constraints")
-        ("force-useful", "Require every instruction to feed a later instruction or output")
+        ("force-ordered", "Search only programs whose instructions are in one canonical order; =false turns it off, and so does --assume", on())
+        ("force-useful", "Require every instruction to feed a later instruction or output; =false turns it off, and so does --assume", on())
         ("lut3", "Synthesize and post-process with three-input lookup tables (LUT3) in place of two-input gates")
         ("lut3-expressions", "Write lookup tables as logic expressions of their operands a, b, c, as in LUT3(a ^ b ^ c, ...), instead of bytes")
         ("batch-size", "Number of examples to add per encoded batch", cxxopts::value<std::size_t>())
@@ -311,6 +312,8 @@ CliOptions parse_args(int argc, char **argv) {
         options.help = true;
         return options;
     }
+    // Such as the `false` of `--force-ordered false`, which has to be `--force-ordered=false`.
+    if (!parsed.unmatched().empty()) usage_error(std::format("unexpected argument: {}", parsed.unmatched().front()));
 
     if (parsed.contains("dataset")) options.dataset = parsed["dataset"].as<std::string>();
     if (parsed.contains("assume")) options.assume_path = parsed["assume"].as<std::string>();

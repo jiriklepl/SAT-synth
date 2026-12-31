@@ -28,8 +28,8 @@ struct CliOptions {
     std::string solver{kDefaultSolver};
     bool encode_boolean = false;
     bool balanced_select = false;
-    bool force_ordered = false;
-    bool force_useful = false;
+    bool force_ordered = true;
+    bool force_useful = true;
     bool lut3 = false;
     // Print lookup tables as expressions of their operands instead of bytes.
     bool lut3_expressions = false;
