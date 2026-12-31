@@ -164,9 +164,12 @@ constexpr Instruction encoding_operand_order(Instruction instr) noexcept {
     return instr;
 }
 
-// Whether the solver encoding can express the two-input gate `instr` (see `encoding_operand_order`).
-constexpr bool encodable_operands(const Instruction &instr) noexcept {
-    return instr.s1 < instr.s2 || (instr.op == kOpXor && instr.s1 == instr.s2);
+// A gate that the solver encoding can express and that computes the same as the two-input gate `instr`: with its
+// operands in the order of the encoding, and with the constant one in place of a second reading of the same source.
+constexpr Instruction encodable_gate(const Instruction &instr) noexcept {
+    if (instr.op == kOpXor || instr.s1 != instr.s2) return encoding_operand_order(instr);
+    if (instr.s1 != kSourceConstantOne) return {.op = kOpAnd, .s1 = kSourceConstantOne, .s2 = instr.s1};
+    return {.op = kOpOr, .s1 = kSourceConstantOne, .s2 = kSourceConstantOne + 1};
 }
 
 // --- Lookup tables ---------------------------------------------------------------------------------------------

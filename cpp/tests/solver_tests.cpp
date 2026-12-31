@@ -3,7 +3,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstddef>
+
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -178,18 +182,18 @@ TEST_CASE("solver checks a completely assumed program without the solver") {
         REQUIRE(solve_dataset(xor_dataset(2), options).status == SolveStatus::Unsat);
         REQUIRE(profile.solver_checks == 0);
     }
-    SECTION("a program that the encoding cannot express is unsatisfiable") {
-        // AND with equal operands and a forward reference violate the structural constraints.
-        options.assumptions.instructions = {{0, {kOpXor, 1, 2}}, {1, {kOpAnd, 3, 3}}};
-        REQUIRE(solve_dataset(xor_dataset(2), options).status == SolveStatus::Unsat);
+    SECTION("a program with a forward reference is unsatisfiable") {
         options.assumptions.instructions = {{0, {kOpXor, 1, 4}}, {1, {kOpAnd, kSourceConstantOne, 3}}};
         REQUIRE(solve_dataset(xor_dataset(2), options).status == SolveStatus::Unsat);
         REQUIRE(profile.solver_checks == 0);
     }
-    SECTION("structural encoding options still go through the solver") {
+    SECTION("the constraints on order and use do not apply to it") {
+        // The first instruction is read by nothing, and the second one should come before it.
+        options.assumptions.instructions = {{0, {kOpAnd, 1, 2}}, {1, {kOpXor, 1, 2}}};
+        options.encoding.force_ordered = true;
         options.encoding.force_useful = true;
         REQUIRE(solve_dataset(xor_dataset(2), options).status == SolveStatus::Sat);
-        REQUIRE(profile.solver_checks > 0);
+        REQUIRE(profile.solver_checks == 0);
     }
     SECTION("duplicate assumptions are left to the solver") {
         options.assumptions.instructions = {{0, {kOpXor, 1, 2}}, {0, {kOpAnd, 1, 2}}};
@@ -207,6 +211,82 @@ TEST_CASE("solver accepts partial assumptions with operands in either order") {
     REQUIRE(result.status == SolveStatus::Sat);
     REQUIRE(profile.solver_checks > 0);
     REQUIRE(result.program->instrs[0].op == kOpXor);
+}
+
+TEST_CASE("an assumed gate may read one source twice") {
+    // Not expressible in the encoding, but it computes the same as a gate that is.
+    Dataset dataset;
+    dataset.num_inputs = 2;
+    dataset.num_outputs = 1;
+    for (unsigned row = 0; row < 4; ++row) {
+        Example example;
+        for (unsigned input = 0; input < 2; ++input) example.push_input(((row >> input) & 1U) != 0);
+        dataset.examples.push_back(std::move(example));
+    }
+    const std::vector<int> sources = {kSourceConstantOne, 1, 2};
+    for (const int op : {kOpAnd, kOpOr, kOpXor}) {
+        for (const int source : sources) {
+            for (const int wanted : sources) {
+                for (const bool complete : {true, false}) {
+                    for (const bool lut3 : {false, true}) {
+                        INFO("operator " << op << " reads source " << source << " twice, the output is source "
+                                         << wanted << (complete ? ", complete" : ", partial")
+                                         << (lut3 ? ", tables" : ""));
+                        for (unsigned row = 0; row < 4; ++row) {
+                            Example &example = dataset.examples[row];
+                            example.output_values.clear();
+                            example.output_dont_care.clear();
+                            example.push_output(wanted == kSourceConstantOne || ((row >> (wanted - 1)) & 1U) != 0);
+                        }
+                        dataset.instruction_budget = complete ? 1 : 2;
+                        SolveOptions options;
+                        options.lut3 = lut3;
+                        options.assumptions.instructions = {{0, {op, source, source}}};
+                        options.assumptions.outputs = {{0, 3}};  // T0
+                        const SolveResult result = solve_dataset(dataset, options);
+                        REQUIRE((result.status == SolveStatus::Sat) == (op != kOpXor && source == wanted));
+                        if (result.program.has_value()) {
+                            REQUIRE(verify_program(*result.program, dataset.examples, 2, 1).empty());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("solver finds a program with assumed instructions that are out of order or unread") {
+    // (I0 & I1) | (I2 & I3), whose canonical order starts with I0 & I1
+    Dataset dataset;
+    dataset.num_inputs = 4;
+    dataset.num_outputs = 1;
+    dataset.instruction_budget = 3;
+    for (unsigned row = 0; row < 16; ++row) {
+        Example example;
+        for (unsigned input = 0; input < 4; ++input) example.push_input(((row >> input) & 1U) != 0);
+        example.push_output((row & 3U) == 3U || (row & 12U) == 12U);
+        dataset.examples.push_back(std::move(example));
+    }
+    SolveOptions options;
+    options.encoding.force_ordered = true;
+    options.encoding.force_useful = true;
+    REQUIRE(solve_dataset(dataset, options).status == SolveStatus::Sat);
+
+    options.assumptions.instructions = {{0, {kOpAnd, 3, 4}}};
+    REQUIRE(solve_dataset(dataset, options).status == SolveStatus::Sat);
+
+    options.assumptions.instructions = {{0, {kOpXor, 1, 4}}};
+    REQUIRE(solve_dataset(dataset, options).status == SolveStatus::Unsat);  // three more are needed
+    dataset.instruction_budget = 4;
+    REQUIRE(solve_dataset(dataset, options).status == SolveStatus::Sat);
+
+    options.assumptions.instructions.clear();
+    options.assumptions.outputs = {{0, 5}};
+    dataset.instruction_budget = 3;
+    REQUIRE(solve_dataset(dataset, options).status == SolveStatus::Unsat);  // T0 alone cannot compute it
+    // Here it can, and T1 is left unread.
+    options.assumptions.outputs = {{0, 3}};
+    REQUIRE(solve_dataset(xor_dataset(2), options).status == SolveStatus::Sat);
 }
 
 TEST_CASE("solver exports SMT2 with structure, assumptions, and examples") {

@@ -498,7 +498,7 @@ std::vector<z3::expr> build_assumption_constraints(z3::context &ctx, const Progr
     std::vector<z3::expr> constraints;
     const auto index = [&](int source) { return ctx.bv_val(source, shape.idx_bits()); };
     for (const auto &assumed : assumptions.instructions) {
-        // An assumption states what the instruction computes; operand order is the encoding's business.
+        // An assumption states what the instruction computes; the form of its operands is the encoding's business.
         if (shape.lut3) {
             const Instruction lut = to_lut(assumed.instr);
             const std::array<int, kLutOperands> sources{lut.s1, lut.s2, lut.s3};
@@ -509,7 +509,7 @@ std::vector<z3::expr> build_assumption_constraints(z3::context &ctx, const Progr
             constraints.push_back(table_var(ctx, assumed.instr_idx) == ctx.bv_val(lut.table, kLutTableBits));
             continue;
         }
-        const Instruction instr = encoding_operand_order(assumed.instr);
+        const Instruction instr = encodable_gate(assumed.instr);
         constraints.push_back(op_var(ctx, assumed.instr_idx) == ctx.bv_val(instr.op, kOpBits));
         constraints.push_back(selector_var(ctx, shape, assumed.instr_idx, 0) == index(instr.s1));
         constraints.push_back(selector_var(ctx, shape, assumed.instr_idx, 1) == index(instr.s2));

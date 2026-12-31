@@ -185,7 +185,7 @@ OUT0: T0
 
 With `--lut3`, an instruction may also be a lookup table, `T0: LUT3(0x96, I0, I1, I2)`, see [Three-input lookup tables](#three-input-lookup-tables).
 
-Assumption files use the same text format. Blank lines and lines starting with `#` are ignored. Use `--assume -` to read assumptions from stdin. An assumption states what an instruction computes, so its operands may come in either order. When the assumptions spell out the whole program (every instruction and every output), the program is checked against the dataset directly, without building a solver query; this is the intended way to verify or post-process an existing program.
+Assumption files use the same text format. Blank lines and lines starting with `#` are ignored. Use `--assume -` to read assumptions from stdin. An assumption states what an instruction computes, so its operands may come in either order, and a gate may read the same source twice. When the assumptions spell out the whole program (every instruction and every output), the program is checked against the dataset directly, without building a solver query; this is the intended way to verify or post-process an existing program.
 
 Human-readable progress logs go to stderr. By default, the solver prints high-level lifecycle messages. Use `-v`/`--verbose` for detailed solver progress and repeat it, for example `-vv`, for trace-level batch and post-processing round summaries. `--quiet` suppresses these progress logs but does not suppress errors or `--profile`.
 

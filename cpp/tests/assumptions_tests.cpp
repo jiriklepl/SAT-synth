@@ -4,8 +4,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <exception>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -76,7 +78,17 @@ TEST_CASE("assumption constraints can make a candidate SAT or UNSAT") {
     {
         z3::solver solver(ctx);
         add_exprs(solver, build_program(ctx, shape, EncodingOptions{}));
-        add_exprs(solver, build_assumption_constraints(ctx, shape, parse_text("T0: AND(I0, I0)\n", shape)));
+        add_exprs(solver, build_assumption_constraints(ctx, shape, parse_text("T0: AND(I0, T0)\n", shape)));
         REQUIRE(solver.check() == z3::unsat);
     }
+}
+
+TEST_CASE("a complete assumed program consists of gates that the encoding can express") {
+    const ProgramShape shape{2, 1, 5};
+    const Assumptions assumed = parse_text(
+        "T0: XOR(I1, I0)\nT1: AND(T0, T0)\nT2: OR(I1, I1)\nT3: AND(1, 1)\nT4: XOR(T3, T3)\nOUT0: T4\n", shape);
+    const std::optional<Program> program = complete_program(assumed, shape);
+    REQUIRE(program.has_value());
+    REQUIRE(program->instrs == std::vector<Instruction>{
+                                   {kOpXor, 1, 2}, {kOpAnd, 0, 3}, {kOpAnd, 0, 2}, {kOpOr, 0, 1}, {kOpXor, 6, 6}});
 }

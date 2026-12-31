@@ -95,7 +95,7 @@ std::optional<Program> complete_program(const Assumptions &assumptions, const Pr
     for (const InstructionAssumption &assumed : assumptions.instructions) {
         Instruction &instr = program.instrs.at(static_cast<std::size_t>(assumed.instr_idx));
         if (instr.op >= 0) return std::nullopt;  // assumed twice
-        instr = shape.lut3 ? to_lut(assumed.instr) : encoding_operand_order(assumed.instr);
+        instr = shape.lut3 ? to_lut(assumed.instr) : encodable_gate(assumed.instr);
     }
     for (const OutputAssumption &assumed : assumptions.outputs) {
         int &output = program.outputs.at(static_cast<std::size_t>(assumed.out_idx));

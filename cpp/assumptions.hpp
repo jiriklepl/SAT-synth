@@ -24,7 +24,7 @@ struct Assumptions {
 // Lookup-table instructions are only accepted for a lookup-table program (`shape.lut3`).
 Assumptions parse_assumptions(std::istream &input, const ProgramShape &shape);
 
-// The program spelled out by `assumptions` if they fix every instruction and every output exactly once. Operands
-// are put in the order used by the solver encoding (see `encoding_operand_order`); for a lookup-table program,
-// every instruction becomes a normalized lookup table.
+// The program spelled out by `assumptions` if they fix every instruction and every output exactly once. Gates are put
+// into the form that the solver encoding can express (see `encodable_gate`); for a lookup-table program, every
+// instruction becomes a normalized lookup table.
 std::optional<Program> complete_program(const Assumptions &assumptions, const ProgramShape &shape);

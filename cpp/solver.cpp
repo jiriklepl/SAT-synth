@@ -220,27 +220,28 @@ void require_materialized(const Dataset &dataset, const std::string &what) {
                                          what, dataset.domain_size));
 }
 
+// The encoding options that apply: see `SolveOptions::assumptions`.
+EncodingOptions effective_encoding(const SolveOptions &options) {
+    EncodingOptions encoding = options.encoding;
+    if (!options.assumptions.instructions.empty() || !options.assumptions.outputs.empty()) {
+        encoding.force_ordered = false;
+        encoding.force_useful = false;
+    }
+    return encoding;
+}
+
 z3::solver create_base_solver(z3::context &ctx, const ProgramShape &shape, const SolveOptions &options) {
     z3::solver solver = make_solver(ctx, options.solver);
-    add_exprs(solver, build_program(ctx, shape, options.encoding, options.profile));
+    add_exprs(solver, build_program(ctx, shape, effective_encoding(options), options.profile));
     add_exprs(solver, build_assumption_constraints(ctx, shape, options.assumptions));
     return solver;
 }
 
-// The program spelled out by the assumptions, if they leave the solver no choice and the structural constraints
-// can be checked without it.
-std::optional<Program> directly_checkable_program(const ProgramShape &shape, const SolveOptions &options) {
-    if (options.encoding.force_ordered || options.encoding.force_useful) return std::nullopt;
-    return complete_program(options.assumptions, shape);
-}
-
-// Decides what the solver would: whether `program` satisfies the encoding's structural constraints and every
-// example (for a domain that is not unrolled: every Example of the Quantified specification).
+// Decides what the solver would: whether `program` is valid and correct on every example (for a domain that is not
+// unrolled: every Example of the Quantified specification).
 bool assumed_program_is_correct(const Program &program, const Dataset &dataset, const ProgramShape &shape,
                                 SymbolicVerifier *verifier, ProfileData *profile) {
     if (validate_program_invariants(program, shape.num_inputs, shape.num_outputs).has_value()) return false;
-    // Every function has a lookup table in the order of the encoding (see `normalize_lut`).
-    if (!shape.lut3 && !std::ranges::all_of(program.instrs, encodable_operands)) return false;
     if (!timed_verify_program(program, dataset.examples, shape.num_inputs, shape.num_outputs, profile).empty())
         return false;
     return verifier == nullptr || symbolic_counterexamples(*verifier, program, 1, profile).empty();
@@ -277,7 +278,7 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
     std::optional<Program> program;
     std::vector<Example> learned;  // counterexamples discovered symbolically (not part of dataset.examples)
     z3::check_result z3_result = z3::unknown;
-    if (std::optional<Program> assumed = directly_checkable_program(shape, options)) {
+    if (std::optional<Program> assumed = complete_program(options.assumptions, shape)) {
         // Nothing is left for the solver to choose, and evaluating a program is much cheaper than encoding it.
         log(options.logger, log_level::kProgress,
             "Assumptions fix the whole program; checking it without the solver");
@@ -289,7 +290,7 @@ SolveResult solve_dataset(const Dataset &dataset, const SolveOptions &options) {
         log(options.logger, log_level::kProgress, "Solving with solver={}, mode={}, batch-size={}, {}{}",
             options.solver, use_cegis ? "cegis" : (options.do_all ? "do-all" : "batched"),
             options.batch_size.has_value() ? std::to_string(*options.batch_size) : "all",
-            encoding_summary(options.encoding), options.lut3 ? ", instructions=lut3" : "");
+            encoding_summary(effective_encoding(options)), options.lut3 ? ", instructions=lut3" : "");
         z3::context ctx;
         z3::solver solver = create_base_solver(ctx, shape, options);
         z3_result = use_cegis ? solve_with_cegis(ctx, solver, dataset, shape, options, verifier.get(), learned, program)

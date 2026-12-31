@@ -26,6 +26,8 @@ constexpr std::size_t kDefaultCegisCounterexamples = 1;
 struct SolveOptions {
     std::string solver{kDefaultSolver};
     EncodingOptions encoding;
+    // Assumptions turn `force_ordered` and `force_useful` off: an assumed instruction may be out of order or unread,
+    // and the solver would then call a budget impossible that has a program with the assumed instructions.
     Assumptions assumptions;
     // Programs consist of three-input lookup tables instead of two-input gates: for the solver, for the
     // assumptions and for post-processing. The result names AND, XOR and OR where a table computes one of them.
